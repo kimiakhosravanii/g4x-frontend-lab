@@ -210,8 +210,42 @@ async function main() {
     assert.equal(afterReset.deposits.length, 2);
   });
 
+  await check('Extended scenarios (unauthenticated, kyc_*, wallet_*) and custom roles work deterministically', async () => {
+    mockMgr.setActiveMockRole('owner');
+    mockMgr.setActiveMockScenario('unauthenticated');
+    await assert.rejects(() => mockMgr.handleMockRequest('/api/me'), (err) => err.status === 401);
+
+    mockMgr.setActiveMockScenario('kyc_pending');
+    assert.equal((await mockMgr.handleMockRequest('/api/profile/kyc')).status, 'pending');
+    mockMgr.setActiveMockScenario('kyc_rejected');
+    assert.equal((await mockMgr.handleMockRequest('/api/profile/kyc')).status, 'rejected');
+    mockMgr.setActiveMockScenario('kyc_approved');
+    assert.equal((await mockMgr.handleMockRequest('/api/profile/kyc')).status, 'verified');
+
+    mockMgr.setActiveMockScenario('wallet_zero');
+    assert.equal((await mockMgr.handleMockRequest('/api/wallet/overview')).wallet.availableCents, 0);
+    mockMgr.setActiveMockScenario('wallet_populated');
+    assert.equal((await mockMgr.handleMockRequest('/api/wallet/overview')).wallet.availableCents, 485000);
+
+    mockMgr.setActiveMockScenario('default');
+    mockMgr.setCustomMockSession(['booster', 'staff']);
+    const me = await mockMgr.handleMockRequest('/api/me');
+    assert.deepEqual(me.roles, ['booster', 'staff']);
+    await assert.rejects(() => mockMgr.handleMockRequest('/api/owner/overview'), (err) => err.status === 403);
+    await assert.rejects(() => mockMgr.handleMockRequest('/api/management/kyc/applications'), (err) => err.status === 403);
+
+    mockMgr.setActiveMockRole('owner');
+    const exOwner = await mockMgr.handleMockRequest('/api/owner/exchange/overview');
+    assert.equal(exOwner.success, true);
+    assert.ok(exOwner.data && typeof exOwner.data.gamesCount === 'number');
+    const tradeRes = await mockMgr.handleMockRequest('/api/exchange/trades/TRD-501');
+    assert.equal(tradeRes.trade.tradeCode, 'TRD-501');
+    const txRes = await mockMgr.handleMockRequest('/api/exchange/transactions/TRD-501');
+    assert.equal(txRes.transaction.tradeCode, 'TRD-501');
+  });
+
   // 3. Real React Component Guard Tests
-  await check('DashboardLayout blocks unauthenticated guest session with Authentication Required', async () => {
+  await check('DashboardLayout redirects guest to /dev/login in mock mode and blocks in integrated mode', async () => {
     mockMgr.setActiveMockRole('guest');
     mockMgr.setActiveMockScenario('default');
     let tree;
@@ -233,16 +267,72 @@ async function main() {
                   path: '/dashboard',
                   element: React.createElement('div', null, 'SECRET_DASHBOARD_BODY'),
                 })
-              )
+              ),
+              React.createElement(Route, {
+                path: '/dev/login',
+                element: React.createElement('div', null, 'DEV_LOGIN_REDIRECT_LANDED'),
+              })
             )
           )
         )
       );
     });
-    const txt = collectText(tree.toJSON());
-    assert(txt.includes('Authentication Required'));
-    assert(!txt.includes('SECRET_DASHBOARD_BODY'));
+    await act(async () => new Promise((r) => setTimeout(r, 40)));
+    const mockTxt = collectText(tree.toJSON());
+    assert(mockTxt.includes('DEV_LOGIN_REDIRECT_LANDED'));
+    assert(!mockTxt.includes('SECRET_DASHBOARD_BODY'));
     await act(async () => tree.unmount());
+
+    // Integrated mode renders Authentication Required instead of /dev/login
+    const prevEnv = globalThis.__G4X_TEST_ENV__;
+    globalThis.__G4X_TEST_ENV__ = {
+      PROD: true,
+      DEV: false,
+      VITE_APP_MODE: 'integrated',
+      VITE_ENABLE_DEV_TOOLBAR: 'false',
+      VITE_API_BASE_URL: 'http://localhost:3000',
+    };
+    const origFetch = global.fetch;
+    global.fetch = async () => ({
+      ok: false,
+      status: 401,
+      headers: { get: () => 'application/json' },
+      json: async () => ({ error: 'Unauthorized' }),
+    });
+    try {
+      await act(async () => {
+        tree = create(
+          React.createElement(
+            AuthProvider,
+            null,
+            React.createElement(
+              MemoryRouter,
+              { initialEntries: ['/dashboard'] },
+              React.createElement(
+                Routes,
+                null,
+                React.createElement(
+                  Route,
+                  { element: React.createElement(DashboardLayout) },
+                  React.createElement(Route, {
+                    path: '/dashboard',
+                    element: React.createElement('div', null, 'SECRET_DASHBOARD_BODY'),
+                  })
+                )
+              )
+            )
+          )
+        );
+      });
+      await act(async () => new Promise((r) => setTimeout(r, 40)));
+      const prodTxt = collectText(tree.toJSON());
+      assert(prodTxt.includes('Authentication Required'));
+      assert(!prodTxt.includes('SECRET_DASHBOARD_BODY'));
+      await act(async () => tree.unmount());
+    } finally {
+      global.fetch = origFetch;
+      globalThis.__G4X_TEST_ENV__ = prevEnv;
+    }
   });
 
   await check('WalletPage enforces WALLET_ROLES and Booster deposit lock', async () => {
@@ -333,6 +423,28 @@ async function main() {
     });
     assert.equal(tree.toJSON(), null);
     await act(async () => tree.unmount());
+  });
+
+  await check('Production dist bundle excludes DevLoginPage, DevToolbar, and mock transport', () => {
+    const distDir = path.join(process.cwd(), 'dist', 'assets');
+    if (!fs.existsSync(distDir)) {
+      throw new Error('dist/assets missing — run npm run build before verifying production bundle isolation');
+    }
+    const bundleFiles = fs.readdirSync(distDir).filter((f) => f.endsWith('.js'));
+    assert(bundleFiles.length > 0, 'Expected at least one built JS asset');
+    const forbiddenTokens = [
+      'G4X Frontend Lab Toolbar',
+      'G4X Development Role Simulator',
+      'handleMockRequest',
+      'g4x_owner_demo',
+      'Mock Transport invoked outside mock mode',
+    ];
+    for (const file of bundleFiles) {
+      const content = fs.readFileSync(path.join(distDir, file), 'utf8');
+      for (const token of forbiddenTokens) {
+        assert(!content.includes(token), `Production bundle ${file} leaked dev/mock token: ${token}`);
+      }
+    }
   });
 
   console.log(`\nALL LAB SECURITY CHECKS PASSED (${passed}/${passed})`);

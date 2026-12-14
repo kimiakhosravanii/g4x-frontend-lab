@@ -57,7 +57,7 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
   // Method icon helper
   const getMethodIcon = (methodStr: string) => {
     const m = (methodStr || '').toUpperCase();
-    if (m.includes('CRYPTO') || m.includes('USDT') || m.includes('BTC')) {
+    if (m.includes('CRYPTO') || m.includes('NOWPAYMENT') || m.includes('USDT') || m.includes('BTC')) {
       return (
         <div style={{ width: '40px', height: '40px', borderRadius: '10px', background: 'linear-gradient(135deg, #F59E0B 0%, #D97706 100%)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Bitcoin size={20} color="#FFFFFF" />
@@ -322,7 +322,11 @@ export const TransactionHistorySection: React.FC<TransactionHistorySectionProps>
 
                       <div>
                         <div style={{ fontSize: '0.92rem', fontWeight: 800, color: '#FFFFFF', letterSpacing: '-0.01em' }}>
-                          {item.fundingMethod === 'MANUAL_CARD' ? 'Card to Card (IRT)' : item.fundingMethod === 'CRYPTO' ? 'Crypto (USDT)' : item.fundingMethod || 'Bank Transfer'}
+                          {item.fundingMethod === 'MANUAL_CARD'
+                            ? 'Card to Card (IRT)'
+                            : item.fundingMethod === 'CRYPTO' || item.fundingMethod === 'NOWPAYMENTS'
+                            ? 'Crypto (NOWPayments)'
+                            : item.fundingMethod || 'Deposit'}
                         </div>
                         <div style={{ fontSize: '0.75rem', color: '#A7A0B8', marginTop: '0.2rem' }}>
                           {dateText} • {timeText}

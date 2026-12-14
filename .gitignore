@@ -4,6 +4,7 @@ node_modules/
 # Build outputs
 dist/
 .vite/
+.netlify/
 *.tsbuildinfo
 
 # Local environment files and secrets

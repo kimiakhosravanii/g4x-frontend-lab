@@ -479,22 +479,6 @@ export const LandingPage: React.FC = () => {
                 Book a Boost
               </Button>
             </a>
-            <Link to="/exchange" style={{ textDecoration: 'none' }}>
-              <Button
-                variant="cta"
-                size="lg"
-                className="btn-book-boost"
-                style={{
-                  borderRadius: '9999px',
-                  padding: '0.85rem 2.25rem',
-                  fontSize: '1rem',
-                  fontWeight: 800,
-                  boxShadow: '0 0 24px rgba(250, 204, 21, 0.45)',
-                }}
-              >
-                🪙 Currency Exchange
-              </Button>
-            </Link>
             <a href={discordUrl} style={{ textDecoration: 'none' }}>
               <Button
                 variant="purple"

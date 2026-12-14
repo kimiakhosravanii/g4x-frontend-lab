@@ -10,6 +10,7 @@ npm run dev
 ```
 
 Open `http://localhost:5173/` in your browser (or run `run-frontend.bat` on Windows).
+Use `http://localhost:5173/dev/login` or the floating `DevToolbar` (bottom-right, `Alt+Shift+D` to hide/show) to sign in with simulated roles, switch scenarios, or jump directly to any protected route.
 
 No backend server, PostgreSQL/SQLite database, Prisma client, or Discord bot credentials are required in mock mode.
 

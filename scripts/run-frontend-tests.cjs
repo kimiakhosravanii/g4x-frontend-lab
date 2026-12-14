@@ -18,6 +18,8 @@ const suites = [
   { file: 'scripts/test-finance-final-frontend.cjs', preload: false },
   { file: 'scripts/test-exchange-frontend-behavior.cjs', preload: false },
   { file: 'scripts/test-native-admin.cjs', preload: false },
+  { file: 'scripts/test-owner-navigation.cjs', preload: false },
+  { file: 'scripts/test-admin-navigation.cjs', preload: false },
 ];
 
 for (const suite of suites) {

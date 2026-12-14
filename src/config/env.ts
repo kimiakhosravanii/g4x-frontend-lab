@@ -19,6 +19,11 @@ export interface FrontendEnvConfig {
   isDevBuild: boolean;
 }
 
+export const STORAGE_MOCK_ENABLED_KEY = 'g4x_mock_enabled';
+export const EVENT_MOCK_STATUS_CHANGED = 'g4x_mock_status_changed';
+
+declare const __G4X_IS_PROD__: boolean | undefined;
+
 declare const __G4X_BUILD_ENV__:
   | {
       VITE_APP_MODE?: string;
@@ -28,6 +33,10 @@ declare const __G4X_BUILD_ENV__:
       DEV?: boolean;
     }
   | undefined;
+
+export function isProdCompileTime(): boolean {
+  return typeof __G4X_IS_PROD__ !== 'undefined' && __G4X_IS_PROD__ === true;
+}
 
 function getRawMetaEnv(): Record<string, any> {
   if (typeof __G4X_BUILD_ENV__ !== 'undefined' && __G4X_BUILD_ENV__) {
@@ -77,8 +86,31 @@ export function isIntegratedMode(): boolean {
 }
 
 export function isDevToolbarEnabled(): boolean {
+  if (isProdCompileTime()) return false;
   const cfg = getFrontendEnvConfig();
   return !cfg.isProdBuild && cfg.isDevBuild && cfg.enableDevToolbar;
+}
+
+export function isMockModeActive(): boolean {
+  if (isProdCompileTime()) return false;
+  const cfg = getFrontendEnvConfig();
+  if (cfg.isProdBuild || cfg.appMode !== 'mock') {
+    return false;
+  }
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') {
+    return true;
+  }
+  const stored = localStorage.getItem(STORAGE_MOCK_ENABLED_KEY);
+  return stored === null ? true : stored === 'true';
+}
+
+export function setMockModeActive(active: boolean): void {
+  if (isProdCompileTime()) return;
+  const cfg = getFrontendEnvConfig();
+  if (cfg.isProdBuild || cfg.appMode !== 'mock') return;
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return;
+  localStorage.setItem(STORAGE_MOCK_ENABLED_KEY, active ? 'true' : 'false');
+  window.dispatchEvent(new CustomEvent(EVENT_MOCK_STATUS_CHANGED, { detail: { active } }));
 }
 
 export function resolveApiEndpoint(endpoint: string): string {

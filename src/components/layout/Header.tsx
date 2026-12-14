@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Logo } from '../brand/Logo';
 import { useAuth } from '../../hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -9,7 +9,6 @@ export const Header: React.FC = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [portalsDropdownOpen, setPortalsDropdownOpen] = useState(false);
-  const location = useLocation();
 
   const canWallet = hasRole('advertiser', 'exchanger', 'booster', 'pilot', 'staff', 'manager', 'management', 'admin', 'owner');
   const canAdvertiser = hasRole('advertiser', 'admin', 'owner', 'staff', 'manager', 'management');
@@ -62,17 +61,6 @@ export const Header: React.FC = () => {
           <a href="/#recruitment" className="header-nav-link">
             Join Team
           </a>
-          <Link
-            to="/exchange"
-            className="header-nav-link"
-            style={
-              location.pathname.startsWith('/exchange')
-                ? { color: 'var(--accent-lime)' }
-                : undefined
-            }
-          >
-            Exchange
-          </Link>
           <Link to="/rules" className="header-nav-link">
             Rules
           </Link>
@@ -607,9 +595,6 @@ export const Header: React.FC = () => {
           <a href="/#recruitment" onClick={() => setMenuOpen(false)} className="mobile-nav-link">
             Join the Team
           </a>
-          <Link to="/exchange" onClick={() => setMenuOpen(false)} className="mobile-nav-link">
-            🪙 Exchange
-          </Link>
           <Link to="/rules" onClick={() => setMenuOpen(false)} className="mobile-nav-link">
             Rules &amp; Guidelines
           </Link>

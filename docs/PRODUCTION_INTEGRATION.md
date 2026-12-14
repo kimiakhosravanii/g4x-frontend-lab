@@ -20,12 +20,12 @@ This workspace is designed for controlled, patch-based transfer of verified fron
 
 ## 2. Files That Must NEVER Be Deployed to Production
 
-- `src/mock/**` (`mockData.ts`, `mockManager.ts`, `mockProfiles.ts`, `initialPolicy.ts`, `dashboardData.ts` — unless `initialPolicy` is only used as fallback type/seed)
-- `src/components/common/DevToolbar.tsx`
+- `src/mock/**` (`mockData.ts`, `mockManager.ts`, `mockProfiles.ts`, `devRouteCatalog.ts`, `initialPolicy.ts`, `dashboardData.ts` — unless `initialPolicy` is only used as fallback type/seed)
+- `src/pages/DevLoginPage.tsx` and `src/components/common/DevToolbar.tsx`
 - `.env*` local files, `run-frontend.bat`
 - `scripts/test-lab-security.cjs`, `tests/**`, `docs/MOCK_ENVIRONMENT.md`
 
-> Note: Even if `src/config/env.ts` and `DevToolbar.tsx` are present during development, `import.meta.env.PROD` unconditionally disables both mock transport and `DevToolbar` in production Vite builds. For maximum cleanliness during production merge, exclude `src/mock/` and `DevToolbar.tsx` from the production diff.
+> Note: `vite.config.mts` injects `__G4X_IS_PROD__ = true` during `vite build`, stripping `DevLoginPage`, `DevToolbar`, `devRouteCatalog`, and `mockManager`/`mockProfiles`/`mockData` completely out of the built `dist/` bundle (verified by `test-lab-security.cjs`). Even so, exclude `src/mock/`, `DevLoginPage.tsx`, and `DevToolbar.tsx` when preparing production merge patches.
 
 ## 3. How to Validate & Build the Integrated Frontend
 

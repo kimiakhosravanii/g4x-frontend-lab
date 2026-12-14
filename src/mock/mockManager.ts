@@ -5,8 +5,19 @@
  * Never runs in production builds or integrated mode.
  */
 
-import { getFrontendEnvConfig } from '../config/env';
-import { MockRoleKey, getMockUser, MOCK_PROFILES } from './mockProfiles';
+import {
+  getFrontendEnvConfig,
+  isMockModeActive,
+  setMockModeActive,
+  EVENT_MOCK_STATUS_CHANGED,
+  STORAGE_MOCK_ENABLED_KEY,
+} from '../config/env';
+import {
+  MockRoleKey,
+  getMockUser,
+  MOCK_PROFILES,
+  setCustomMockRoles,
+} from './mockProfiles';
 import { DEFAULT_PUBLIC_POLICY } from './initialPolicy';
 import type { DepositIntent } from '../types/advertiser';
 import type { WithdrawalHistoryItem } from '../types/withdraw';
@@ -48,14 +59,39 @@ import {
   mockDiscordCommands,
 } from './mockData';
 
-const STORAGE_MOCK_ENABLED_KEY = 'g4x_mock_enabled';
+export { isMockModeActive, setMockModeActive, EVENT_MOCK_STATUS_CHANGED };
+
 const STORAGE_MOCK_ROLE_KEY = 'g4x_mock_role';
 const STORAGE_MOCK_SCENARIO_KEY = 'g4x_mock_scenario';
 
-export type MockScenarioKey = 'default' | 'empty' | 'loading' | 'error' | 'forbidden';
+export type MockScenarioKey =
+  | 'default'
+  | 'empty'
+  | 'loading'
+  | 'error'
+  | 'forbidden'
+  | 'unauthenticated'
+  | 'kyc_pending'
+  | 'kyc_approved'
+  | 'kyc_rejected'
+  | 'wallet_zero'
+  | 'wallet_populated';
+
+const VALID_SCENARIOS: MockScenarioKey[] = [
+  'default',
+  'empty',
+  'loading',
+  'error',
+  'forbidden',
+  'unauthenticated',
+  'kyc_pending',
+  'kyc_approved',
+  'kyc_rejected',
+  'wallet_zero',
+  'wallet_populated',
+];
 
 export const EVENT_MOCK_ROLE_CHANGED = 'g4x_mock_role_changed';
-export const EVENT_MOCK_STATUS_CHANGED = 'g4x_mock_status_changed';
 export const EVENT_MOCK_SCENARIO_CHANGED = 'g4x_mock_scenario_changed';
 export const EVENT_MOCK_DATA_RESET = 'g4x_mock_data_reset';
 
@@ -80,6 +116,8 @@ function createInitialState() {
     siteIrt: 1450000000,
     policy: clone(DEFAULT_PUBLIC_POLICY),
     userSettings: clone(mockUserSettingsData.settings),
+    profileOverride: {} as Record<string, any>,
+    kycStatusOverride: null as 'verified' | 'pending' | 'rejected' | 'none' | null,
     nextId: 5000,
   };
 }
@@ -93,46 +131,61 @@ export function resetMockState(): void {
   }
 }
 
-export function isMockModeActive(): boolean {
-  const envCfg = getFrontendEnvConfig();
-  if (envCfg.isProdBuild || envCfg.appMode !== 'mock') {
-    return false;
-  }
-  if (typeof window === 'undefined') return true;
-  const stored = localStorage.getItem(STORAGE_MOCK_ENABLED_KEY);
-  return stored === null ? true : stored === 'true';
-}
-
-export function setMockModeActive(active: boolean): void {
-  const envCfg = getFrontendEnvConfig();
-  if (envCfg.isProdBuild || envCfg.appMode !== 'mock') return;
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_MOCK_ENABLED_KEY, active ? 'true' : 'false');
-  window.dispatchEvent(new CustomEvent(EVENT_MOCK_STATUS_CHANGED, { detail: { active } }));
-}
-
 export function getActiveMockRole(): MockRoleKey {
-  if (typeof window === 'undefined') return 'owner';
-  const role = (localStorage.getItem(STORAGE_MOCK_ROLE_KEY) as MockRoleKey) || 'owner';
-  return MOCK_PROFILES[role] ? role : 'owner';
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 'guest';
+  const role = localStorage.getItem(STORAGE_MOCK_ROLE_KEY) as MockRoleKey | null;
+  if (!role) return 'guest';
+  return MOCK_PROFILES[role] ? role : 'guest';
 }
 
 export function setActiveMockRole(role: MockRoleKey): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_MOCK_ROLE_KEY, role);
-  window.dispatchEvent(new CustomEvent(EVENT_MOCK_ROLE_CHANGED, { detail: { role } }));
+  const envCfg = getFrontendEnvConfig();
+  if (envCfg.isProdBuild || envCfg.appMode !== 'mock') return;
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    localStorage.setItem(STORAGE_MOCK_ROLE_KEY, role);
+    window.dispatchEvent(new CustomEvent(EVENT_MOCK_ROLE_CHANGED, { detail: { role } }));
+  }
+}
+
+export function setCustomMockSession(roles: string[]): void {
+  const envCfg = getFrontendEnvConfig();
+  if (envCfg.isProdBuild || envCfg.appMode !== 'mock') return;
+  setCustomMockRoles(roles);
+  setActiveMockRole('custom');
+}
+
+export function quickOwnerLogin(): void {
+  setActiveMockScenario('default');
+  setActiveMockRole('owner');
+}
+
+export function logoutMockSession(): void {
+  setActiveMockRole('guest');
+}
+
+export function clearMockSessionStorage(): void {
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    localStorage.removeItem(STORAGE_MOCK_ENABLED_KEY);
+    localStorage.removeItem(STORAGE_MOCK_ROLE_KEY);
+    localStorage.removeItem(STORAGE_MOCK_SCENARIO_KEY);
+    localStorage.removeItem('g4x_mock_custom_roles');
+  }
+  resetMockState();
 }
 
 export function getActiveMockScenario(): MockScenarioKey {
-  if (typeof window === 'undefined') return 'default';
+  if (typeof window === 'undefined' || typeof localStorage === 'undefined') return 'default';
   const raw = (localStorage.getItem(STORAGE_MOCK_SCENARIO_KEY) as MockScenarioKey) || 'default';
-  return ['default', 'empty', 'loading', 'error', 'forbidden'].includes(raw) ? raw : 'default';
+  return VALID_SCENARIOS.includes(raw) ? raw : 'default';
 }
 
 export function setActiveMockScenario(scenario: MockScenarioKey): void {
-  if (typeof window === 'undefined') return;
-  localStorage.setItem(STORAGE_MOCK_SCENARIO_KEY, scenario);
-  window.dispatchEvent(new CustomEvent(EVENT_MOCK_SCENARIO_CHANGED, { detail: { scenario } }));
+  const envCfg = getFrontendEnvConfig();
+  if (envCfg.isProdBuild || envCfg.appMode !== 'mock') return;
+  if (typeof window !== 'undefined' && typeof localStorage !== 'undefined') {
+    localStorage.setItem(STORAGE_MOCK_SCENARIO_KEY, scenario);
+    window.dispatchEvent(new CustomEvent(EVENT_MOCK_SCENARIO_CHANGED, { detail: { scenario } }));
+  }
 }
 
 function makeHttpError(status: number, message: string): Error & { status: number } {
@@ -191,9 +244,28 @@ export async function handleMockRequest<T = any>(
   const body = parseJsonBody(options);
 
   const activeRole = getActiveMockRole();
-  const currentUser = getMockUser(activeRole);
+  const currentUser = scenario === 'unauthenticated' ? null : getMockUser(activeRole);
   const roles = (currentUser?.roles || []).map((r) => r.toLowerCase());
   const userHasRole = (...allowed: string[]) => allowed.some((r) => roles.includes(r.toLowerCase()));
+  const isEmpty = scenario === 'empty';
+  const isWalletZero = scenario === 'empty' || scenario === 'wallet_zero';
+  const isWalletPopulated = scenario === 'wallet_populated';
+  const effectiveKycStatus: 'verified' | 'pending' | 'rejected' | 'none' =
+    scenario === 'kyc_pending'
+      ? 'pending'
+      : scenario === 'kyc_approved'
+      ? 'verified'
+      : scenario === 'kyc_rejected'
+      ? 'rejected'
+      : mockStore.kycStatusOverride || currentUser?.kycStatus || 'verified';
+  const effectiveExchangeKyc =
+    effectiveKycStatus === 'verified'
+      ? 'APPROVED'
+      : effectiveKycStatus === 'pending'
+      ? 'PENDING_REVIEW'
+      : effectiveKycStatus === 'rejected'
+      ? 'REJECTED'
+      : 'NOT_SUBMITTED';
 
   // 1. Auth & CSRF
   if (url === '/api/me') {
@@ -255,18 +327,19 @@ export async function handleMockRequest<T = any>(
 
   // 3. Dashboard endpoints
   if (url === '/api/dashboard' || url === '/api/dashboard/overview') {
-    if (scenario === 'empty') {
+    const baseDash = clone(mockDashboardData);
+    baseDash.profile = {
+      ...baseDash.profile,
+      discordId: currentUser!.discordId,
+      username: currentUser!.username,
+      displayName: currentUser!.displayName ?? null,
+      roles: currentUser!.roles,
+    };
+    if (isEmpty) {
       return {
-        ...clone(mockDashboardData),
-        profile: {
-          ...mockDashboardData.profile,
-          discordId: currentUser!.discordId,
-          username: currentUser!.username,
-          displayName: currentUser!.displayName,
-          roles: currentUser!.roles,
-        },
+        ...baseDash,
         wallet: {
-          ...mockDashboardData.wallet,
+          ...baseDash.wallet,
           availableCents: 0,
           availableUsd: '$0.00',
           pendingWithdrawalsCents: 0,
@@ -282,7 +355,7 @@ export async function handleMockRequest<T = any>(
         orderEarningsBreakdown: [],
         counts: { activeOrdersCount: 0, completedOrdersCount: 0, totalTransactionsCount: 0 },
         earningsChart: {
-          ...mockDashboardData.earningsChart!,
+          ...baseDash.earningsChart!,
           currentPeriodTotalCents: 0,
           currentPeriodTotalUsd: '$0.00',
           growthPercentage: '0%',
@@ -291,16 +364,36 @@ export async function handleMockRequest<T = any>(
         },
       } as T;
     }
-    return {
-      ...clone(mockDashboardData),
-      profile: {
-        ...mockDashboardData.profile,
-        discordId: currentUser!.discordId,
-        username: currentUser!.username,
-        displayName: currentUser!.displayName,
-        roles: currentUser!.roles,
-      },
-    } as T;
+    if (isWalletZero) {
+      baseDash.wallet = {
+        ...baseDash.wallet,
+        availableCents: 0,
+        availableUsd: '$0.00',
+        pendingWithdrawalsCents: 0,
+        pendingWithdrawalsUsd: '$0.00',
+        pendingWithdrawalsCount: 0,
+        inActiveOrdersCents: 0,
+        inActiveOrdersUsd: '$0.00',
+        inActiveOrdersCount: 0,
+        totalEarningsCents: 0,
+        totalEarningsUsd: '$0.00',
+      };
+    } else if (isWalletPopulated) {
+      baseDash.wallet = {
+        ...baseDash.wallet,
+        availableCents: 485000,
+        availableUsd: '$4,850.00',
+        pendingWithdrawalsCents: 42000,
+        pendingWithdrawalsUsd: '$420.00',
+        pendingWithdrawalsCount: 2,
+        inActiveOrdersCents: 120000,
+        inActiveOrdersUsd: '$1,200.00',
+        inActiveOrdersCount: 3,
+        totalEarningsCents: 1840000,
+        totalEarningsUsd: '$18,400.00',
+      };
+    }
+    return baseDash as T;
   }
 
   if (url.startsWith('/api/dashboard/earnings-chart') || url.startsWith('/api/dashboard/earnings')) {
@@ -360,6 +453,11 @@ export async function handleMockRequest<T = any>(
     const canDeposit = userHasRole('advertiser', 'exchanger', 'staff', 'manager', 'management', 'admin', 'owner');
     const isBoosterOnly = !canDeposit && userHasRole('booster', 'pilot');
     const base = clone(mockWalletData);
+    const walletPayload = isWalletZero
+      ? { ...base.wallet, availableCents: 0, availableUsd: '$0.00', reservedCents: 0, reservedUsd: '$0.00', pendingEarningsCents: 0, pendingEarningsUsd: '$0.00', lifetimeEarnedCents: 0, lifetimeEarnedUsd: '$0.00' }
+      : isWalletPopulated
+      ? { ...base.wallet, availableCents: 485000, availableUsd: '$4,850.00', reservedCents: 35000, reservedUsd: '$350.00', pendingEarningsCents: 120000, pendingEarningsUsd: '$1,200.00', lifetimeEarnedCents: 1840000, lifetimeEarnedUsd: '$18,400.00' }
+      : base.wallet;
     return {
       ...base,
       user: {
@@ -370,9 +468,7 @@ export async function handleMockRequest<T = any>(
         canDeposit,
         isBoosterOnly,
       },
-      wallet: scenario === 'empty'
-        ? { ...base.wallet, availableCents: 0, availableUsd: '$0.00', reservedCents: 0, reservedUsd: '$0.00', lifetimeEarnedCents: 0, lifetimeEarnedUsd: '$0.00' }
-        : base.wallet,
+      wallet: walletPayload,
     } as T;
   }
 
@@ -402,7 +498,21 @@ export async function handleMockRequest<T = any>(
     return { success: true, receiptUrl: '/assets/rules/rule5-wallet.webp' } as T;
   }
 
-  if (url === '/api/wallet/deposits/irt' || url === '/api/wallet/deposits') {
+  if (url === '/api/wallet/deposits' && method === 'GET') {
+    const page = Math.max(1, Number(queryParams.get('page') || 1));
+    const limit = Math.max(1, Number(queryParams.get('limit') || 10));
+    const deposits = scenario === 'empty' ? [] : clone(mockStore.deposits);
+    return {
+      success: true,
+      deposits: deposits.slice((page - 1) * limit, page * limit),
+      total: deposits.length,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(deposits.length / limit)),
+    } as T;
+  }
+
+  if ((url === '/api/wallet/deposits/irt' || url === '/api/wallet/deposits') && method === 'POST') {
     const id = ++mockStore.nextId;
     const depositRef = `DEP-${id}`;
     const targetUsdCents = Number(body.targetUsdCents || body.amountCents || 5000);
@@ -433,6 +543,15 @@ export async function handleMockRequest<T = any>(
       success: true,
       depositId: id,
       depositRef,
+      fundingRequest: {
+        id,
+        fundingRef: depositRef,
+        status: 'PENDING_ADMIN_VERIFICATION',
+        targetUsdCents,
+        externalCurrency: 'IRT',
+        externalAmountUnits: String(totalIrt),
+        createdAt: newDep.date,
+      },
       status: 'PENDING_REVIEW',
       message: 'Mock deposit request queued for review.',
     } as T;
@@ -440,21 +559,45 @@ export async function handleMockRequest<T = any>(
 
   if (url === '/api/wallet/deposits/intent' && method === 'POST') {
     const id = ++mockStore.nextId;
-    const amountUsd = Number(body.amountUsd || 100);
+    const amountUsd = Number(body.amountUsd || 50);
+    const payCurrency = String(body.payCurrency || 'USDTTRC20');
+    const intentRef = `DEP-INT-${id}`;
     const intent: DepositIntent = {
       id,
-      intentRef: `DEP-INT-${id}`,
+      intentRef,
       amountUsd,
-      payCurrency: body.payCurrency || 'USDTTRC20',
+      payCurrency,
       paymentId: `NP-MOCK-${id}`,
-      invoiceUrl: `https://example.invalid/mock-invoice/${id}`,
+      invoiceUrl: `https://example.invalid/mock-nowpayments-invoice/${id}`,
       status: 'WAITING',
       createdAt: new Date().toISOString(),
       provider: 'NOWPayments (Mock)',
     };
     mockStore.advertiserDeposits.unshift(intent);
+    mockStore.deposits.unshift({
+      id,
+      fundingRef: intentRef,
+      fundingMethod: 'NOWPAYMENTS',
+      submittedAmount: `$${amountUsd.toFixed(2)} ${payCurrency}`,
+      submittedCurrency: payCurrency,
+      exchangeRate: null,
+      expectedUsdCents: Math.round(amountUsd * 100),
+      expectedUsd: `$${amountUsd.toFixed(2)}`,
+      verifiedAmountUsd: null,
+      creditedAmountUsd: '$0.00',
+      hasBackedCredit: false,
+      date: intent.createdAt,
+      status: 'PENDING_ADMIN_VERIFICATION',
+      reviewOutcome: 'Waiting for NOWPayments confirmation',
+      evidenceRef: intent.paymentId || null,
+      payerIdentifier: `NOWPayments (${payCurrency})`,
+      verifiedAt: null,
+      creditedAt: null,
+    });
     return {
       success: true,
+      configured: true,
+      invoiceUrl: intent.invoiceUrl,
       deposit: intent,
       instructions: {
         message: 'Simulated NOWPayments invoice created in mock mode.',
@@ -470,6 +613,9 @@ export async function handleMockRequest<T = any>(
     const id = Number(url.split('/')[5]);
     mockStore.advertiserDeposits = mockStore.advertiserDeposits.map((d) =>
       d.id === id ? { ...d, status: 'CANCELLED' } : d
+    );
+    mockStore.deposits = mockStore.deposits.map((d) =>
+      d.id === id ? { ...d, status: 'CANCELLED', reviewOutcome: 'Cancelled by user' } : d
     );
     return { success: true, message: 'Deposit intent cancelled (mock).' } as T;
   }
@@ -541,11 +687,20 @@ export async function handleMockRequest<T = any>(
       base.siteTreasury.siteIrtBalance = mockStore.siteIrt;
       base.siteTreasury.isOwner = true;
     }
-    if (scenario === 'empty') {
+    if (isWalletZero) {
       base.wallet.availableCents = 0;
       base.wallet.availableUsd = '0.00';
       base.wallet.eligibleWithdrawalCents = 0;
       base.wallet.eligibleWithdrawalUsd = '0.00';
+      base.wallet.reservedCents = 0;
+      base.wallet.reservedUsd = '0.00';
+    } else if (isWalletPopulated) {
+      base.wallet.availableCents = 485000;
+      base.wallet.availableUsd = '4,850.00';
+      base.wallet.eligibleWithdrawalCents = 450000;
+      base.wallet.eligibleWithdrawalUsd = '4,500.00';
+      base.wallet.reservedCents = 35000;
+      base.wallet.reservedUsd = '350.00';
     }
     return base as T;
   }
@@ -632,33 +787,60 @@ export async function handleMockRequest<T = any>(
   // 6. Profile, Settings, KYC & Booster Portal
   if (url === '/api/user/profile') {
     if (method === 'POST' || method === 'PUT') {
+      mockStore.profileOverride = {
+        ...mockStore.profileOverride,
+        displayName: body.displayName ?? mockStore.profileOverride.displayName,
+        phoneNumber: body.phoneNumber ?? mockStore.profileOverride.phoneNumber,
+        telegramUsername: body.telegramUsername ?? mockStore.profileOverride.telegramUsername,
+        whatsappNumber: body.whatsappNumber ?? mockStore.profileOverride.whatsappNumber,
+      };
       return {
         success: true,
         profile: {
           ...mockUserProfileData.profile,
+          ...mockStore.profileOverride,
           discordId: currentUser!.discordId,
           username: currentUser!.username,
-          displayName: body.displayName ?? currentUser!.displayName,
+          displayName: mockStore.profileOverride.displayName ?? currentUser!.displayName,
           roles: currentUser!.roles,
         },
       } as T;
     }
+    const baseProfile = clone(mockUserProfileData);
     return {
-      ...clone(mockUserProfileData),
+      ...baseProfile,
       profile: {
-        ...mockUserProfileData.profile,
+        ...baseProfile.profile,
+        ...mockStore.profileOverride,
         discordId: currentUser!.discordId,
         username: currentUser!.username,
-        displayName: currentUser!.displayName,
+        displayName: mockStore.profileOverride.displayName ?? currentUser!.displayName,
+        phoneNumber: mockStore.profileOverride.phoneNumber ?? currentUser!.phoneNumber ?? baseProfile.profile.phoneNumber,
+        telegramUsername: mockStore.profileOverride.telegramUsername ?? currentUser!.telegramUsername ?? baseProfile.profile.telegramUsername,
+        whatsappNumber: mockStore.profileOverride.whatsappNumber ?? currentUser!.whatsappNumber ?? baseProfile.profile.whatsappNumber,
         roles: currentUser!.roles,
       },
+      approvedGames: (currentUser!.gameApprovals || []).length > 0
+        ? currentUser!.gameApprovals!.map((slug) => ({
+            gameSlug: slug,
+            displayName: slug === 'wow_midnight' ? 'World of Warcraft Midnight' : slug === 'rainbow_six_siege' ? 'Rainbow Six Siege' : slug,
+            status: 'APPROVED',
+            approvedAt: '2026-02-10T12:00:00Z',
+          }))
+        : baseProfile.approvedGames,
+      pilotVerification: baseProfile.pilotVerification
+        ? { ...baseProfile.pilotVerification, status: effectiveKycStatus }
+        : null,
+      latestApplication: baseProfile.latestApplication
+        ? { ...baseProfile.latestApplication, identityStatus: effectiveKycStatus }
+        : null,
       discordLinkage: {
-        ...mockUserProfileData.discordLinkage,
+        ...baseProfile.discordLinkage,
         discordId: currentUser!.discordId,
         username: currentUser!.username,
         rolesInGuild: currentUser!.roles,
       },
-      characters: scenario === 'empty' ? [] : clone(mockUserProfileData.characters),
+      characters: scenario === 'empty' ? [] : clone(baseProfile.characters),
     } as T;
   }
 
@@ -696,9 +878,22 @@ export async function handleMockRequest<T = any>(
 
   if (url === '/api/profile/kyc') {
     if (method === 'POST') {
-      return { success: true, message: 'Mock KYC documents submitted for review.' } as T;
+      mockStore.kycStatusOverride = 'pending';
+      return { success: true, result: { status: 'pending' }, isVerified: false, message: 'Mock KYC documents submitted for review (pending).' } as T;
     }
-    return clone(mockUserKycStatus) as T;
+    const baseKyc = clone(mockUserKycStatus);
+    baseKyc.status = effectiveKycStatus;
+    baseKyc.isVerified = effectiveKycStatus === 'verified';
+    baseKyc.verifiedAt = effectiveKycStatus === 'verified' ? '2026-02-15T10:00:00Z' : null;
+    if (effectiveKycStatus === 'rejected') {
+      baseKyc.message = 'Mock KYC rejected: please re-upload a clearer document.';
+      if (baseKyc.profileData) {
+        baseKyc.profileData.adminNotes = 'Document photo glare detected (simulated rejection).';
+      }
+    } else if (effectiveKycStatus === 'pending') {
+      baseKyc.message = 'Mock KYC submission is pending verification.';
+    }
+    return baseKyc as T;
   }
 
   if (url === '/characters/add' || url === '/characters/set-main' || url === '/characters/remove') {
@@ -843,15 +1038,17 @@ export async function handleMockRequest<T = any>(
       currency: { id: 'curr-wow-gold', name: 'WoW Gold (1M)', slug: 'wow-gold', iconUrl: null, unitLabel: 'M Gold', unitMultiplier: '1000000', decimalPrecision: 0 },
       region: { id: 'reg-eu', name: 'Europe (EU)', code: 'EU' },
       pricePerUnitCents: 440,
-      pricePerUnitUsd: '$4.40',
+      pricePerUnitUsd: '4.40',
       unitLabelSnapshot: 'M Gold',
       unitMultiplierSnapshot: '1000000',
-      minTradeBaseUnits: '2',
-      maxTradeBaseUnits: '50',
-      totalCapacityBaseUnits: '100',
-      reservedCapacityBaseUnits: '15',
-      remainingCapacityBaseUnits: '85',
+      minTradeBaseUnits: '2000000',
+      maxTradeBaseUnits: '50000000',
+      totalCapacityBaseUnits: '100000000',
+      reservedCapacityBaseUnits: '15000000',
+      remainingCapacityBaseUnits: '85000000',
       filledCapacityBaseUnits: '0',
+      requestedQuantityDisplay: '100',
+      remainingQuantityDisplay: '85',
       acceptedDeliveryMethodIds: ['dm-guild', 'dm-f2f'],
       instructions: 'EU High-Pop Realms preferred. Escrow release upon screenshot proof.',
       expiresAt: null,
@@ -871,70 +1068,137 @@ export async function handleMockRequest<T = any>(
       userId: currentUser!.discordId,
       hasExchangerRole: hasExchanger,
       hasPrivilegedBuyerRole: hasExchanger,
-      kycStatus: 'VERIFIED',
+      kycStatus: effectiveExchangeKyc,
       kycExpiresAt: null,
       isSuspended: false,
-      canCreateBuyOrder: hasExchanger,
-      canSubmitSellOffer: true,
+      canCreateBuyOrder: hasExchanger && effectiveExchangeKyc === 'APPROVED',
+      canSubmitSellOffer: effectiveExchangeKyc === 'APPROVED',
       activeRoles: currentUser!.roles,
-      blockingReasons: hasExchanger ? [] : ['Requires Exchanger role to create buy orders'],
+      blockingReasons: [
+        ...(hasExchanger ? [] : ['Requires Exchanger role to create buy orders']),
+        ...(effectiveExchangeKyc === 'APPROVED' ? [] : [`Exchange KYC status is ${effectiveExchangeKyc}`]),
+      ],
     } as T;
   }
   if (url === '/api/exchange/dashboard/buyer' || url === '/api/exchange/dashboard/seller') {
+    const balanceCents = isWalletZero ? 0 : isWalletPopulated ? 485000 : 125000;
+    const availCents = isWalletZero ? 0 : isWalletPopulated ? 465000 : 110000;
+    const reservedCents = isWalletZero ? 0 : isWalletPopulated ? 20000 : 15000;
+    const formatUsd = (cents: number) =>
+      `$${(cents / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
     return {
       success: true,
       summary: {
-        activeBuyOrdersCount: scenario === 'empty' ? 0 : 1,
-        activeTradesCount: 0,
-        completedTradesCount: scenario === 'empty' ? 0 : 12,
+        activeBuyOrdersCount: isEmpty ? 0 : 1,
+        activeTradesCount: isEmpty ? 0 : 1,
+        completedTradesCount: isEmpty ? 0 : 12,
         pendingPaymentsCount: 0,
         pendingApprovalsCount: 0,
         cancelledOrdersCount: 0,
-        totalSpentCents: 120000,
-        totalSpentUsd: '$1,200.00',
-        totalEarningsCents: 145000,
-        totalEarningsUsd: '$1,450.00',
+        totalSpentCents: isEmpty ? 0 : 120000,
+        totalSpentUsd: isEmpty ? '$0.00' : '$1,200.00',
+        totalEarningsCents: isEmpty ? 0 : 145000,
+        totalEarningsUsd: isEmpty ? '$0.00' : '$1,450.00',
         pendingEarningsCents: 0,
         pendingEarningsUsd: '$0.00',
-        totalOffersCount: 1,
+        totalOffersCount: isEmpty ? 0 : 1,
         pendingOffersCount: 0,
         totalCurrencySold: [],
         wallet: {
-          balanceUsdCents: 125000,
-          balanceUsdFormatted: '$1,250.00',
-          availableBalanceCents: 110000,
-          availableBalanceFormatted: '$1,100.00',
-          reservedBalanceCents: 15000,
-          reservedBalanceFormatted: '$150.00',
+          balanceUsdCents: balanceCents,
+          balanceUsdFormatted: formatUsd(balanceCents),
+          availableBalanceCents: availCents,
+          availableBalanceFormatted: formatUsd(availCents),
+          reservedBalanceCents: reservedCents,
+          reservedBalanceFormatted: formatUsd(reservedCents),
           frozenBalanceCents: 0,
           isFrozen: false,
         },
         reputation: {
           userId: currentUser!.discordId,
           role: url.includes('buyer') ? 'BUYER' : 'SELLER',
-          score: 99,
-          rating: 4.9,
-          tier: 'Elite',
-          tierColor: '#FACC15',
-          totalTradesCount: 12,
-          completedTradesCount: 12,
+          score: isEmpty ? 0 : 99,
+          rating: isEmpty ? 0 : 4.9,
+          tier: isEmpty ? 'New' : 'Elite',
+          tierColor: isEmpty ? '#9CA3AF' : url.includes('buyer') ? '#38BDF8' : '#10D9A0',
+          totalTradesCount: isEmpty ? 0 : 12,
+          completedTradesCount: isEmpty ? 0 : 12,
           cancelledTradesCount: 0,
           disputesLostCount: 0,
-          completionRatePercent: 100,
+          completionRatePercent: isEmpty ? 0 : 100,
           avgConfirmationMinutes: 6,
           avgDeliveryMinutes: 10,
         },
         badge: {
           isExchanger: userHasRole('exchanger', 'owner', 'admin'),
           hasPrivilegedBuyerRole: userHasRole('exchanger', 'owner', 'admin'),
-          kycStatus: 'VERIFIED',
-          canCreateBuyOrder: userHasRole('exchanger', 'owner', 'admin'),
+          kycStatus: effectiveExchangeKyc,
+          canCreateBuyOrder: userHasRole('exchanger', 'owner', 'admin') && effectiveExchangeKyc === 'APPROVED',
         },
       },
       tabs: {
-        myBuyOrders: scenario === 'empty' ? [] : mockExchangeOrders,
+        myBuyOrders: isEmpty ? [] : mockExchangeOrders,
         mySellOffers: [],
-        activeTrades: [],
+        activeTrades: isEmpty
+          ? []
+          : [
+              {
+                id: 'TRD-501',
+                tradeCode: 'TRD-501',
+                buyOrderId: 'order-ex-101',
+                sellOfferId: 'OFF-301',
+                buyerUserId: 'usr-exch-005',
+                buyerDiscordId: currentUser!.discordId,
+                sellerUserId: 'usr-booster-003',
+                sellerDiscordId: '100000000000000003',
+                gameId: 'game-wow-midnight',
+                currencyId: 'curr-wow-gold',
+                regionId: 'reg-eu',
+                deliveryMethodId: 'dm-guild',
+                quantityBaseUnits: '10',
+                agreedQuantity: 10,
+                agreedQuantityDisplay: '10',
+                unitLabelSnapshot: 'M Gold',
+                unitMultiplierSnapshot: '1000000',
+                pricePerUnitCentsSnapshot: 440,
+                grossValueCents: 4400,
+                totalTradeValueCents: 4400,
+                totalTradeValueUsd: '$44.00',
+                feeRuleIdSnapshot: 'rule-global-v1',
+                feeRuleVersionSnapshot: 1,
+                feeRuleScopeSnapshot: 'GLOBAL',
+                buyerCommissionBpsSnapshot: 300,
+                sellerCommissionBpsSnapshot: 200,
+                paymentProcessingModeSnapshot: 'WALLET_ESCROW',
+                networkFeeModeSnapshot: 'ABSORBED',
+                buyerFeeCents: 132,
+                sellerFeeCents: 88,
+                netSellerCents: 4312,
+                netSellerPayoutUsd: '$43.12',
+                buyerTotalPayableCents: 4532,
+                status: 'PAYMENT_CONFIRMED',
+                capacityReserved: true,
+                estimatedDeliveryMinutes: 30,
+                sellerNotes: 'Ready on EU-Kazzak Horde Guild Bank.',
+                buyerInstructionsSnapshot: mockExchangeOrders[0].instructions,
+                createdAt: '2026-12-02T14:00:00Z',
+                updatedAt: '2026-12-02T14:15:00Z',
+                game: mockExchangeOrders[0].game,
+                currency: mockExchangeOrders[0].currency,
+                region: mockExchangeOrders[0].region,
+                deliveryMethod: { id: 'dm-guild', name: 'Guild Bank Deposit', description: 'Direct deposit via verified guild bank' },
+                buyer: { discordId: currentUser!.discordId, username: currentUser!.username, displayName: currentUser!.displayName },
+                seller: { discordId: '100000000000000003', username: 'valkyrie_booster_demo', displayName: 'Valkyrie (Booster)' },
+                buyOrder: {
+                  id: 'order-ex-101',
+                  orderCode: 'G4X-BUY-101',
+                  game: mockExchangeOrders[0].game,
+                  currency: mockExchangeOrders[0].currency,
+                  instructions: mockExchangeOrders[0].instructions,
+                },
+              },
+            ],
         completedTrades: [],
         pendingPayments: [],
         pendingApprovals: [],
@@ -969,8 +1233,140 @@ export async function handleMockRequest<T = any>(
   if (url === '/api/exchange/my-buy-orders') {
     return { orders: scenario === 'empty' ? [] : mockExchangeOrders } as T;
   }
-  if (url === '/api/exchange/my-sell-offers' || url.startsWith('/api/exchange/trades')) {
-    return { success: true, offers: [], trades: [] } as T;
+  const buildMockExchangeTrade = (tradeId: string) => ({
+    id: tradeId || 'TRD-501',
+    tradeCode: tradeId || 'TRD-501',
+    buyOrderId: 'order-ex-101',
+    sellOfferId: 'OFF-301',
+    buyerUserId: 'usr-exch-005',
+    buyerDiscordId: currentUser!.discordId,
+    sellerUserId: 'usr-booster-003',
+    sellerDiscordId: '100000000000000003',
+    gameId: 'game-wow-midnight',
+    currencyId: 'curr-wow-gold',
+    regionId: 'reg-eu',
+    deliveryMethodId: 'dm-guild',
+    quantityBaseUnits: '10',
+    unitLabelSnapshot: 'M Gold',
+    unitMultiplierSnapshot: '1000000',
+    pricePerUnitCentsSnapshot: 440,
+    grossValueCents: 4400,
+    feeRuleIdSnapshot: 'rule-global-v1',
+    feeRuleVersionSnapshot: 1,
+    feeRuleScopeSnapshot: 'GLOBAL',
+    buyerCommissionBpsSnapshot: 300,
+    sellerCommissionBpsSnapshot: 200,
+    paymentProcessingModeSnapshot: 'WALLET_ESCROW',
+    networkFeeModeSnapshot: 'ABSORBED',
+    buyerFeeCents: 132,
+    sellerFeeCents: 88,
+    netSellerCents: 4312,
+    buyerTotalPayableCents: 4532,
+    status: 'PAYMENT_CONFIRMED',
+    capacityReserved: true,
+    estimatedDeliveryMinutes: 30,
+    sellerNotes: 'Ready on EU-Kazzak Horde Guild Bank.',
+    buyerInstructionsSnapshot: mockExchangeOrders[0].instructions,
+    createdAt: '2026-12-02T14:00:00Z',
+    updatedAt: '2026-12-02T14:15:00Z',
+    game: mockExchangeOrders[0].game,
+    currency: mockExchangeOrders[0].currency,
+    region: mockExchangeOrders[0].region,
+    deliveryMethod: { id: 'dm-guild', name: 'Guild Bank Deposit', description: 'Direct deposit via verified guild bank' },
+    buyer: { discordId: currentUser!.discordId, username: currentUser!.username, displayName: currentUser!.displayName },
+    seller: { discordId: '100000000000000003', username: 'valkyrie_booster_demo', displayName: 'Valkyrie (Booster)' },
+    buyOrder: { id: 'order-ex-101', orderCode: 'G4X-BUY-101', instructions: mockExchangeOrders[0].instructions },
+    events: [
+      { id: 'evt-1', tradeId: tradeId || 'TRD-501', eventType: 'TRADE_CREATED', actorRole: 'SELLER', actorDiscordId: '100000000000000003', toStatus: 'AWAITING_PAYMENT', note: 'Sell offer accepted', createdAt: '2026-12-02T14:00:00Z' },
+      { id: 'evt-2', tradeId: tradeId || 'TRD-501', eventType: 'WALLET_ESCROW_FUNDED', actorRole: 'BUYER', actorDiscordId: currentUser!.discordId, fromStatus: 'AWAITING_PAYMENT', toStatus: 'PAYMENT_CONFIRMED', note: 'Escrow locked via central G4X wallet', createdAt: '2026-12-02T14:15:00Z' },
+    ],
+    discordRoom: null,
+  });
+  if (url === '/api/exchange/my-sell-offers') {
+    return { success: true, offers: [] } as T;
+  }
+  if (url === '/api/exchange/trades') {
+    return { success: true, trades: scenario === 'empty' ? [] : [buildMockExchangeTrade('TRD-501')] } as T;
+  }
+  if (url.startsWith('/api/exchange/trades/')) {
+    const parts = url.split('/');
+    const tid = parts[4] || 'TRD-501';
+    if (url.endsWith('/checkout')) {
+      return {
+        success: true,
+        trade: buildMockExchangeTrade(tid),
+        wallet: { availableBalanceCents: 125000, availableBalanceFormatted: '$1,250.00', canPayWithWallet: true },
+        gateways: { walletEnabled: true, nowPaymentsEnabled: true, bankTransferEnabled: true },
+      } as T;
+    }
+    if (url.endsWith('/proofs')) {
+      return { success: true, proofs: [] } as T;
+    }
+    if (url.endsWith('/dispute')) {
+      return { success: true, dispute: null } as T;
+    }
+    return { success: true, trade: buildMockExchangeTrade(tid) } as T;
+  }
+  if (url.startsWith('/api/exchange/transactions/')) {
+    const tid = url.split('/')[4] || 'TRD-501';
+    return {
+      success: true,
+      transaction: {
+        tradeId: tid,
+        tradeCode: tid,
+        orderId: 'order-ex-101',
+        orderCode: 'G4X-BUY-101',
+        status: 'PAYMENT_CONFIRMED',
+        escrowStatus: 'LOCKED',
+        game: mockExchangeOrders[0].game,
+        currency: { id: 'curr-wow-gold', name: 'WoW Gold (1M)', slug: 'wow-gold', unitLabel: 'M Gold', unitMultiplier: '1000000' },
+        region: mockExchangeOrders[0].region,
+        quantity: {
+          quantityBaseUnits: '10000000',
+          unitLabel: 'M Gold',
+          unitMultiplier: '1000000',
+          formattedDisplay: '10 M Gold',
+        },
+        buyer: {
+          discordId: currentUser!.discordId,
+          username: currentUser!.username,
+          displayName: currentUser!.displayName ?? currentUser!.username,
+          memberSince: '2025-06-01T00:00:00Z',
+          reputation: { userId: currentUser!.discordId, role: 'BUYER', score: 99, rating: 4.9, tier: 'Elite', tierColor: '#FACC15', totalTradesCount: 12, completedTradesCount: 12, cancelledTradesCount: 0, disputesLostCount: 0, completionRatePercent: 100, avgConfirmationMinutes: 6, avgDeliveryMinutes: 10 },
+        },
+        seller: {
+          discordId: '100000000000000003',
+          username: 'valkyrie_booster_demo',
+          displayName: 'Valkyrie (Booster)',
+          memberSince: '2025-07-15T00:00:00Z',
+          reputation: { userId: '100000000000000003', role: 'SELLER', score: 98, rating: 4.8, tier: 'Trusted', tierColor: '#34D399', totalTradesCount: 24, completedTradesCount: 24, cancelledTradesCount: 0, disputesLostCount: 0, completionRatePercent: 100, avgConfirmationMinutes: 5, avgDeliveryMinutes: 9 },
+        },
+        unitPriceCents: 440,
+        unitPriceUsd: '$4.40',
+        grossValueCents: 4400,
+        grossValueUsd: '$44.00',
+        buyerFeeCents: 132,
+        buyerFeeUsd: '$1.32',
+        buyerCommissionBpsSnapshot: 300,
+        sellerFeeCents: 88,
+        sellerFeeUsd: '$0.88',
+        sellerCommissionBpsSnapshot: 200,
+        netSellerCents: 4312,
+        netSellerUsd: '$43.12',
+        buyerTotalPayableCents: 4532,
+        buyerTotalPayableUsd: '$45.32',
+        paymentMethod: 'WALLET',
+        paymentStatus: { method: 'WALLET', status: 'CONFIRMED', paymentCode: 'PAY-EX-501', confirmedAt: '2026-12-02T14:15:00Z', gatewayStatus: 'COMPLETED', totalPayableCents: 4532 },
+        deliveryStatus: { tradeStatus: 'PAYMENT_CONFIRMED', deliveryMethod: { id: 'dm-guild', name: 'Guild Bank Deposit' }, estimatedDeliveryMinutes: 30, discordRoom: null },
+        proofs: [],
+        approvalStatus: { tradeStatus: 'PAYMENT_CONFIRMED', isAwaitingFinalApproval: false, dispute: null },
+        settlementDetails: null,
+        timeline: buildMockExchangeTrade(tid).events,
+        viewerContext: { isBuyer: true, isSeller: false, isStaff: userHasRole('staff', 'admin', 'owner') },
+        createdAt: '2026-12-02T14:00:00Z',
+        updatedAt: '2026-12-02T14:15:00Z',
+      },
+    } as T;
   }
   if (url === '/api/exchange/config/discord') {
     return { success: true, config: { autoCreateRooms: true, guildName: 'G4X Community Guild (Demo)' } } as T;
@@ -1030,7 +1426,17 @@ export async function handleMockRequest<T = any>(
   if (url.startsWith('/api/management/orders/') && method === 'GET') {
     const id = Number(url.split('/')[4]);
     const found = mockStore.operationsOrders.find((o) => o.id === id) || mockStore.operationsOrders[0];
-    return { success: true, diagnostics: buildMockOrderDiagnostics(found) } as T;
+    const diagnostics = buildMockOrderDiagnostics(found);
+    return { success: true, order: diagnostics, diagnostics } as T;
+  }
+  if (url.startsWith('/api/orders/') && method === 'POST') {
+    const id = Number(url.split('/')[3]);
+    const action = url.split('/')[4] || 'update';
+    const nextStatus = action === 'cancel' ? 'cancelled' : action === 'publish' ? 'active' : action === 'complete' ? 'completed' : 'active';
+    mockStore.operationsOrders = mockStore.operationsOrders.map((o) =>
+      o.id === id ? { ...o, status: nextStatus, simplifiedStatus: { label: nextStatus.toUpperCase(), colorClass: nextStatus === 'cancelled' ? 'badge-red' : 'badge-green', rawStatus: nextStatus } } : o
+    );
+    return { success: true, message: `Order ${action} applied (mock).` } as T;
   }
   if (url.startsWith('/api/management/approved-boosters')) {
     return {
@@ -1148,7 +1554,71 @@ export async function handleMockRequest<T = any>(
       return { success: true, games: clone(mockPublicGames) } as T;
     }
     if (url === '/api/admin/policy') {
-      return { success: true, policy: clone(mockStore.policy), versions: [clone(mockStore.policy)] } as T;
+      const publishedVersion = clone(mockStore.policy);
+      const draftVersion = {
+        ...clone(mockStore.policy),
+        id: mockStore.policy.id + 1,
+        versionNumber: mockStore.policy.versionNumber + 1,
+        status: 'DRAFT' as const,
+        publishedAt: null,
+        discordSyncStatus: 'NOT_CONFIGURED' as const,
+      };
+      return {
+        success: true,
+        document: {
+          id: publishedVersion.documentId,
+          slug: 'community-policy',
+          title: publishedVersion.title,
+          currentPublishedVersionId: publishedVersion.id,
+        },
+        draftVersion,
+        publishedVersion,
+        discrepancies: [],
+      } as T;
+    }
+    if (url === '/api/admin/policy/versions') {
+      const published = clone(mockStore.policy);
+      return {
+        success: true,
+        versions: [
+          {
+            id: published.id,
+            versionNumber: published.versionNumber,
+            status: published.status,
+            title: published.title,
+            effectiveDate: published.effectiveDate,
+            publishedAt: published.publishedAt,
+            authorDiscordId: published.authorDiscordId,
+            publisherDiscordId: published.publisherDiscordId,
+            lastEditorDiscordId: published.lastEditorDiscordId,
+            changelog: published.changelog,
+            discordSyncStatus: published.discordSyncStatus,
+            discordSyncResult: published.discordSyncResult,
+            discordSyncedAt: published.discordSyncedAt,
+            createdAt: published.publishedAt || '2026-12-01T00:00:00.000Z',
+            isCurrentPublished: true,
+          },
+        ],
+      } as T;
+    }
+    if (url === '/api/admin/policy/draft' && (method === 'PUT' || method === 'POST')) {
+      const body = parseJsonBody(options);
+      if (body.title) mockStore.policy.title = String(body.title);
+      if (Array.isArray(body.sections)) mockStore.policy.sections = body.sections;
+      return {
+        success: true,
+        draftVersion: { ...clone(mockStore.policy), status: 'DRAFT' as const },
+        message: 'Policy draft saved (mock).',
+      } as T;
+    }
+    if (url.startsWith('/api/admin/policy/') && method === 'POST') {
+      return {
+        success: true,
+        publishedVersion: clone(mockStore.policy),
+        newDraftVersion: { ...clone(mockStore.policy), status: 'DRAFT' as const },
+        syncResult: { status: 'SYNCED' },
+        message: 'Policy action applied (mock).',
+      } as T;
     }
     if (url === '/api/admin/roles-matrix') {
       return {
@@ -1167,10 +1637,37 @@ export async function handleMockRequest<T = any>(
       } as T;
     }
     if (url === '/api/admin/exchange/overview') {
-      return { success: true, kpis: { totalOrders: 1, activeTrades: 0, pendingPayments: 0, openDisputes: 0, pendingKyc: 0 } } as T;
+      return {
+        success: true,
+        kpis: {
+          totalCompletedTradesVolumeCents: 440000,
+          totalPlatformRevenueCents: 22000,
+          activeEscrowReservedCents: 4400,
+          disputedEscrowFrozenCents: 0,
+          awaitingFinalApprovalCount: 0,
+          activeDisputesCount: 0,
+          pendingKycRequestsCount: 0,
+          activeTradesCount: 1,
+          totalCompletedTradesCount: 12,
+        },
+        recentSettlements: [],
+      } as T;
     }
     if (url.startsWith('/api/admin/exchange/')) {
-      return { success: true, trades: [], offers: [], payments: [], disputes: [], exchangers: [], kycRequests: [], logs: [], pagination: { page: 1, limit: 15, total: 0, totalPages: 1 } } as T;
+      return {
+        success: true,
+        queue: [],
+        trades: [],
+        offers: [],
+        payments: [],
+        disputes: [],
+        exchangers: [],
+        settlements: [],
+        kycRequests: [],
+        logs: [],
+        total: 0,
+        pagination: { page: 1, limit: 15, total: 0, totalPages: 1 },
+      } as T;
     }
     if (url === '/api/admin/financial-accounts/platform-overview') {
       return clone(mockPlatformBalanceOverview) as T;
@@ -1433,6 +1930,56 @@ export async function handleMockRequest<T = any>(
       mockStore.financialAccounts.push(newAcc);
       return { success: true, message: 'Financial account created (mock).', account: newAcc } as T;
     }
+    if (url.startsWith('/api/owner/finance-center/accounts/') && method === 'PATCH') {
+      const idOrRef = decodeURIComponent(url.split('/')[5] || '');
+      let updated: FinancialAccountItem | null = null;
+      mockStore.financialAccounts = mockStore.financialAccounts.map((acc) => {
+        if (acc.id === idOrRef || acc.accountRef === idOrRef) {
+          updated = { ...acc, ...body, updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return acc;
+      });
+      return { success: true, message: 'Account updated (mock).', account: updated || mockStore.financialAccounts[0] } as T;
+    }
+    if (url.startsWith('/api/owner/finance-center/accounts/') && url.endsWith('/status') && method === 'POST') {
+      const idOrRef = decodeURIComponent(url.split('/')[5] || '');
+      let updated: FinancialAccountItem | null = null;
+      mockStore.financialAccounts = mockStore.financialAccounts.map((acc) => {
+        if (acc.id === idOrRef || acc.accountRef === idOrRef) {
+          updated = { ...acc, status: body.status || 'ACTIVE', updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return acc;
+      });
+      return { success: true, message: 'Account status updated (mock).', account: updated || mockStore.financialAccounts[0] } as T;
+    }
+    if (url.startsWith('/api/owner/finance-center/accounts/') && url.endsWith('/adjustments') && method === 'POST') {
+      const idOrRef = decodeURIComponent(url.split('/')[5] || '');
+      const amt = Number(body.amount || 0);
+      const sign = body.adjustmentType === 'DEBIT' ? -1 : 1;
+      mockStore.financialAccounts = mockStore.financialAccounts.map((acc) => {
+        if (acc.id === idOrRef || acc.accountRef === idOrRef) {
+          const nextBal = Math.max(0, acc.currentBalance + sign * amt);
+          return { ...acc, currentBalance: nextBal, availableBalance: Math.max(0, nextBal - acc.reservedBalance), formattedCurrent: String(nextBal), formattedAvailable: String(Math.max(0, nextBal - acc.reservedBalance)), updatedAt: new Date().toISOString() };
+        }
+        return acc;
+      });
+      return { success: true, message: 'Account adjustment recorded (mock).', transaction: mockStore.transactions[0] } as T;
+    }
+    if (url.startsWith('/api/owner/finance-center/accounts/') && url.endsWith('/correct-balance') && method === 'POST') {
+      const idOrRef = decodeURIComponent(url.split('/')[5] || '');
+      const observed = Number(body.observedBalanceMinor || 0);
+      let updated: FinancialAccountItem | null = null;
+      mockStore.financialAccounts = mockStore.financialAccounts.map((acc) => {
+        if (acc.id === idOrRef || acc.accountRef === idOrRef) {
+          updated = { ...acc, currentBalance: observed, availableBalance: Math.max(0, observed - acc.reservedBalance), formattedCurrent: String(observed), formattedAvailable: String(Math.max(0, observed - acc.reservedBalance)), updatedAt: new Date().toISOString() };
+          return updated;
+        }
+        return acc;
+      });
+      return { success: true, noChange: false, account: updated || mockStore.financialAccounts[0], transaction: mockStore.transactions[0], reconciliationRef: `REC-${++mockStore.nextId}` } as T;
+    }
     if (url === '/api/owner/finance-center/exchange-rate') {
       return { success: true, fromCurrency: 'USD', toCurrency: 'IRR', numericRate: 112000, source: 'MOCK', effectiveAt: new Date().toISOString(), rateRef: 'RATE-MOCK-1' } as T;
     }
@@ -1489,6 +2036,16 @@ export async function handleMockRequest<T = any>(
     if (url === '/api/owner/finance-center/integrity') {
       return clone(mockOwnerFinanceIntegrity) as T;
     }
+    if (url === '/api/owner/feature-gates') {
+      return {
+        success: true,
+        gates: mockOwnerOverview.featureGates.map((g) => ({
+          ...g,
+          policy: 'Statically controlled via platform configuration (read-only in lab)',
+        })),
+        notices: { globalPolicy: 'All live financial switches remain statically guarded.' },
+      } as T;
+    }
     if (url === '/api/owner/security-health') {
       return {
         success: true,
@@ -1540,7 +2097,79 @@ export async function handleMockRequest<T = any>(
       } as T;
     }
     if (url.startsWith('/api/owner/exchange/')) {
-      return { success: true, games: mockExchangeCatalog.games, currencies: mockExchangeCatalog.currencies, regions: mockExchangeCatalog.regions, deliveryMethods: mockExchangeCatalog.deliveryMethods, feeRules: [], logs: [], summary: {} } as T;
+      if (url === '/api/owner/exchange/overview') {
+        return {
+          success: true,
+          data: {
+            gamesCount: mockExchangeCatalog.games.length,
+            currenciesCount: mockExchangeCatalog.currencies.length,
+            regionsCount: mockExchangeCatalog.regions.length,
+            deliveryMethodsCount: mockExchangeCatalog.deliveryMethods.length,
+            feeRulesCount: 1,
+            activeGlobalRule: {
+              id: 'rule-global-v1',
+              scope: 'GLOBAL',
+              gameId: null,
+              currencyId: null,
+              version: 1,
+              buyerCommissionBps: 300,
+              sellerCommissionBps: 200,
+              paymentProcessingMode: 'WALLET_ESCROW',
+              networkFeeMode: 'ABSORBED',
+              minCommissionCents: 100,
+              maxCommissionCents: null,
+              isEnabled: true,
+              effectiveFrom: '2026-01-01T00:00:00Z',
+              createdByDiscordId: currentUser!.discordId,
+              reason: 'Default global exchange fee tier',
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          },
+        } as T;
+      }
+      if (url === '/api/owner/exchange/games') {
+        return { success: true, data: scenario === 'empty' ? [] : mockExchangeCatalog.games } as T;
+      }
+      if (url === '/api/owner/exchange/currencies') {
+        return { success: true, data: scenario === 'empty' ? [] : mockExchangeCatalog.currencies } as T;
+      }
+      if (url === '/api/owner/exchange/regions') {
+        return { success: true, data: scenario === 'empty' ? [] : mockExchangeCatalog.regions } as T;
+      }
+      if (url === '/api/owner/exchange/delivery-methods') {
+        return { success: true, data: scenario === 'empty' ? [] : mockExchangeCatalog.deliveryMethods } as T;
+      }
+      if (url === '/api/owner/exchange/fee-rules') {
+        return {
+          success: true,
+          data: scenario === 'empty' ? [] : [
+            {
+              id: 'rule-global-v1',
+              scope: 'GLOBAL',
+              gameId: null,
+              currencyId: null,
+              version: 1,
+              buyerCommissionBps: 300,
+              sellerCommissionBps: 200,
+              paymentProcessingMode: 'WALLET_ESCROW',
+              networkFeeMode: 'ABSORBED',
+              minCommissionCents: 100,
+              maxCommissionCents: null,
+              isEnabled: true,
+              effectiveFrom: '2026-01-01T00:00:00Z',
+              createdByDiscordId: currentUser!.discordId,
+              reason: 'Default global fee rule (mock)',
+              createdAt: '2026-01-01T00:00:00Z',
+              updatedAt: '2026-01-01T00:00:00Z',
+            },
+          ],
+        } as T;
+      }
+      if (url === '/api/owner/exchange/audit-logs') {
+        return { success: true, data: [] } as T;
+      }
+      return { success: true, data: {} } as T;
     }
   }
 

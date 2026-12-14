@@ -1,17 +1,13 @@
 import React from 'react';
-import { ArrowLeft, Check, ShieldCheck, CreditCard, Bitcoin, Building2, MoreHorizontal, FileText, AlertCircle, Loader2 } from 'lucide-react';
+import { ArrowLeft, Check, ShieldCheck, CreditCard, Bitcoin, AlertCircle, Loader2, Zap } from 'lucide-react';
 import { PaymentMethodId } from './PaymentMethodSelector';
 import { CardToCardFormData } from './CardToCardDepositForm';
-import { CryptoFormData } from './CryptoDepositForm';
-import { BankTransferFormData } from './BankTransferDepositForm';
-import { OtherMethodsFormData } from './OtherMethodsDepositForm';
+import { CryptoFormData, getNowPaymentsAssetInfo } from './CryptoDepositForm';
 
 interface DepositReviewStepProps {
   method: PaymentMethodId;
   cardData: CardToCardFormData;
   cryptoData: CryptoFormData;
-  bankData: BankTransferFormData;
-  otherData: OtherMethodsFormData;
   isSubmitting: boolean;
   submitError: string | null;
   onBack: () => void;
@@ -22,13 +18,13 @@ export const DepositReviewStep: React.FC<DepositReviewStepProps> = ({
   method,
   cardData,
   cryptoData,
-  bankData,
-  otherData,
   isSubmitting,
   submitError,
   onBack,
   onConfirm,
 }) => {
+  const cryptoAssetInfo = getNowPaymentsAssetInfo(cryptoData.payCurrency);
+
   // Method metadata
   const getMethodInfo = () => {
     switch (method) {
@@ -43,39 +39,20 @@ export const DepositReviewStep: React.FC<DepositReviewStepProps> = ({
           receipt: cardData.receiptPreview ? 'Attached & Ready' : 'None',
           processingTime: '10–25 minutes (Fast Verification)',
         };
-      case 'crypto':
+      case 'crypto': {
+        const numericAmount = parseFloat(cryptoData.amountUsd || '0');
+        const formattedAmount = isNaN(numericAmount) ? cryptoData.amountUsd : numericAmount.toFixed(2);
         return {
-          title: `Crypto (${cryptoData.cryptoAsset.replace('_', ' ')})`,
+          title: `Crypto via NOWPayments (${cryptoAssetInfo.label})`,
           icon: <Bitcoin size={18} color="#F5B942" />,
-          amountUsd: cryptoData.amountUsd,
-          secondaryAmount: `${cryptoData.amountUsd} USD`,
-          detailLabel: 'Transaction Hash (TXID)',
-          detailVal: cryptoData.txid,
-          receipt: 'On-chain verification',
-          processingTime: '1–3 blockchain block confirmations',
+          amountUsd: formattedAmount,
+          secondaryAmount: `$${formattedAmount} USD (${cryptoData.payCurrency})`,
+          detailLabel: 'Checkout Provider & Network',
+          detailVal: `NOWPayments • ${cryptoAssetInfo.network}`,
+          receipt: 'Automated IPN & Blockchain Confirmation',
+          processingTime: '1–3 network confirmations (Automatic Credit)',
         };
-      case 'bank_transfer':
-        return {
-          title: 'Manual IRT Bank Transfer (Paya / Satna)',
-          icon: <Building2 size={18} color="#0EA5E9" />,
-          amountUsd: bankData.amountUsd,
-          secondaryAmount: `${bankData.amountUsd} USD`,
-          detailLabel: 'Paya / Satna Tracking Ref',
-          detailVal: bankData.trackingRef,
-          receipt: bankData.receiptPreview ? 'Attached' : 'None',
-          processingTime: 'Banking cycle clearance (Paya/Satna)',
-        };
-      case 'other':
-        return {
-          title: otherData.methodSubtype === 'voucher_code' ? 'G4X Voucher Redemption' : 'Discord Exchanger Desk',
-          icon: <MoreHorizontal size={18} color="#A78BFA" />,
-          amountUsd: 'N/A',
-          secondaryAmount: otherData.methodSubtype === 'voucher_code' ? otherData.voucherCode : 'P2P Escrow',
-          detailLabel: 'Method Details',
-          detailVal: otherData.methodSubtype === 'voucher_code' ? `Voucher: ${otherData.voucherCode}` : 'Discord Ticket Queue',
-          receipt: 'N/A',
-          processingTime: 'Immediate after verification',
-        };
+      }
     }
   };
 
@@ -278,7 +255,12 @@ export const DepositReviewStep: React.FC<DepositReviewStepProps> = ({
           {isSubmitting ? (
             <>
               <Loader2 size={18} className="animate-spin" />
-              <span>Submitting Request...</span>
+              <span>{method === 'crypto' ? 'Generating NOWPayments Invoice...' : 'Submitting Request...'}</span>
+            </>
+          ) : method === 'crypto' ? (
+            <>
+              <Zap size={18} strokeWidth={2.4} />
+              <span>Generate NOWPayments Invoice</span>
             </>
           ) : (
             <>

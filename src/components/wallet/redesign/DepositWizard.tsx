@@ -1,14 +1,17 @@
+/** DepositWizard — Wallet Deposit Workflow (Card to Card IRT & NOWPayments) */
 import React, { useState } from 'react';
 import { CreditCard, Check } from 'lucide-react';
 import { OfficialBankDetailsData, RatesAndPoliciesData } from '../../../types/wallet';
-import { submitIrtDepositRequest } from '../../../services/wallet';
+import {
+  submitIrtDepositRequest,
+  createWalletCryptoDepositIntent,
+  cancelWalletDepositIntent,
+} from '../../../services/wallet';
 import { PaymentMethodSelector, PaymentMethodId } from './PaymentMethodSelector';
 import { CardToCardDepositForm, CardToCardFormData } from './CardToCardDepositForm';
 import { CryptoDepositForm, CryptoFormData } from './CryptoDepositForm';
-import { BankTransferDepositForm, BankTransferFormData } from './BankTransferDepositForm';
-import { OtherMethodsDepositForm, OtherMethodsFormData } from './OtherMethodsDepositForm';
 import { DepositReviewStep } from './DepositReviewStep';
-import { DepositSuccessView } from './DepositSuccessView';
+import { DepositSuccessView, ActiveNowPaymentsInvoice } from './DepositSuccessView';
 
 interface DepositWizardProps {
   bankDetails: OfficialBankDetailsData;
@@ -39,37 +42,23 @@ export const DepositWizard: React.FC<DepositWizardProps> = ({
   });
 
   const [cryptoFormData, setCryptoFormData] = useState<CryptoFormData>({
-    cryptoAsset: 'USDT_TRC20',
-    amountUsd: '100',
-    txid: '',
-    paymentDate: new Date().toISOString().split('T')[0],
+    payCurrency: 'USDTTRC20',
+    amountUsd: '50',
   });
 
-  const [bankFormData, setBankFormData] = useState<BankTransferFormData>({
-    amountUsd: '100',
-    senderIbanOrCard: '',
-    trackingRef: '',
-    paymentDate: new Date().toISOString().split('T')[0],
-    receiptFileKey: null,
-    receiptFileName: null,
-    receiptPreview: null,
-  });
-
-  const [otherFormData, setOtherFormData] = useState<OtherMethodsFormData>({
-    methodSubtype: 'discord_exchanger',
-    voucherCode: '',
-    discordHandle: '',
-  });
-
-  // Submission state
+  // Submission & NOWPayments invoice state
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [lastRefId, setLastRefId] = useState<string>('DEP-802');
+  const [activeCryptoInvoice, setActiveCryptoInvoice] = useState<ActiveNowPaymentsInvoice | null>(null);
+  const [cancellingInvoice, setCancellingInvoice] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
   // Handle final submission in Step 3
   const handleConfirmSubmit = async () => {
     setIsSubmitting(true);
     setSubmitError(null);
+    setCancelError(null);
 
     try {
       if (selectedMethod === 'card_to_card') {
@@ -89,56 +78,62 @@ export const DepositWizard: React.FC<DepositWizardProps> = ({
         };
 
         const res = await submitIrtDepositRequest(payload);
+        setActiveCryptoInvoice(null);
         if (res && res.success) {
           setLastRefId(res.fundingRequest?.fundingRef || `DEP-${Date.now().toString().slice(-4)}`);
           setCurrentStep(4);
           onDepositSuccess();
         } else {
-          // Dev fallback
-          setLastRefId(`DEP-${Date.now().toString().slice(-4)}`);
-          setCurrentStep(4);
-          onDepositSuccess();
+          setSubmitError(res?.message || res?.error || 'Failed to submit Card to Card deposit request.');
         }
       } else if (selectedMethod === 'crypto') {
-        // Crypto mock submission
-        await new Promise((r) => setTimeout(r, 600));
-        setLastRefId(`CRYPTO-${Date.now().toString().slice(-4)}`);
-        setCurrentStep(4);
-        onDepositSuccess();
-      } else if (selectedMethod === 'bank_transfer') {
-        // Bank transfer submission
-        const targetCents = Math.round(parseFloat(bankFormData.amountUsd) * 100);
-        const payload = {
-          targetUsdCents: targetCents,
-          evidenceRef: bankFormData.trackingRef,
-          payerIdentifier: bankFormData.senderIbanOrCard || 'Bank Transfer',
-          receiptFileKey: bankFormData.receiptFileKey || undefined,
-          paymentDate: bankFormData.paymentDate,
-        };
-        try {
-          const res = await submitIrtDepositRequest(payload as any);
-          setLastRefId(res?.fundingRequest?.fundingRef || `BANK-${Date.now().toString().slice(-4)}`);
-        } catch {
-          setLastRefId(`BANK-${Date.now().toString().slice(-4)}`);
+        const parsedAmount = parseFloat(cryptoFormData.amountUsd);
+        const res = await createWalletCryptoDepositIntent(parsedAmount, cryptoFormData.payCurrency);
+        const invoiceUrl = res.invoiceUrl || res.deposit?.invoiceUrl;
+        if (res.success && invoiceUrl && res.deposit) {
+          setActiveCryptoInvoice({
+            id: res.deposit.id,
+            intentRef: res.deposit.intentRef,
+            amountUsd: res.deposit.amountUsd,
+            payCurrency: res.deposit.payCurrency,
+            invoiceUrl,
+            status: res.deposit.status,
+          });
+          setLastRefId(res.deposit.intentRef);
+          setCurrentStep(4);
+          onDepositSuccess();
+        } else {
+          setSubmitError(res.message || res.error || 'Failed to generate NOWPayments crypto invoice.');
         }
-        setCurrentStep(4);
-        onDepositSuccess();
-      } else {
-        // Other methods
-        await new Promise((r) => setTimeout(r, 500));
-        setLastRefId(`VOUCH-${Date.now().toString().slice(-4)}`);
-        setCurrentStep(4);
-        onDepositSuccess();
       }
     } catch (err: any) {
-      setSubmitError(err.message || 'Error communicating with financial settlement service.');
+      setSubmitError(err?.message || 'Error communicating with financial settlement service.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleCancelCryptoInvoice = async () => {
+    if (!activeCryptoInvoice) return;
+    setCancellingInvoice(true);
+    setCancelError(null);
+    try {
+      await cancelWalletDepositIntent(activeCryptoInvoice.id);
+      setActiveCryptoInvoice(null);
+      setCurrentStep(1);
+      onDepositSuccess();
+    } catch (err: any) {
+      setCancelError(err?.message || 'Failed to cancel NOWPayments invoice.');
+    } finally {
+      setCancellingInvoice(false);
+    }
+  };
+
   const handleReset = () => {
     setCurrentStep(1);
+    setSubmitError(null);
+    setCancelError(null);
+    setActiveCryptoInvoice(null);
     setCardFormData((prev) => ({
       ...prev,
       evidenceRef: '',
@@ -150,8 +145,7 @@ export const DepositWizard: React.FC<DepositWizardProps> = ({
   const getSubmittedAmount = () => {
     if (selectedMethod === 'card_to_card') return cardFormData.amountUsd;
     if (selectedMethod === 'crypto') return cryptoFormData.amountUsd;
-    if (selectedMethod === 'bank_transfer') return bankFormData.amountUsd;
-    return '100.00';
+    return '0.00';
   };
 
   return (
@@ -360,38 +354,12 @@ export const DepositWizard: React.FC<DepositWizardProps> = ({
           />
         )}
 
-        {currentStep === 2 && selectedMethod === 'bank_transfer' && (
-          <BankTransferDepositForm
-            bankDetails={bankDetails}
-            ratesAndPolicies={ratesAndPolicies}
-            initialData={bankFormData}
-            onBack={() => setCurrentStep(1)}
-            onContinue={(data) => {
-              setBankFormData(data);
-              setCurrentStep(3);
-            }}
-          />
-        )}
-
-        {currentStep === 2 && selectedMethod === 'other' && (
-          <OtherMethodsDepositForm
-            initialData={otherFormData}
-            onBack={() => setCurrentStep(1)}
-            onContinue={(data) => {
-              setOtherFormData(data);
-              setCurrentStep(3);
-            }}
-          />
-        )}
-
         {/* STEP 3: Review and Confirm */}
         {currentStep === 3 && selectedMethod && (
           <DepositReviewStep
             method={selectedMethod}
             cardData={cardFormData}
             cryptoData={cryptoFormData}
-            bankData={bankFormData}
-            otherData={otherFormData}
             isSubmitting={isSubmitting}
             submitError={submitError}
             onBack={() => setCurrentStep(2)}
@@ -404,6 +372,10 @@ export const DepositWizard: React.FC<DepositWizardProps> = ({
           <DepositSuccessView
             referenceId={lastRefId}
             amountUsd={getSubmittedAmount()}
+            cryptoInvoice={activeCryptoInvoice}
+            cancellingInvoice={cancellingInvoice}
+            cancelError={cancelError}
+            onCancelInvoice={activeCryptoInvoice ? handleCancelCryptoInvoice : undefined}
             onReset={handleReset}
             onViewHistory={() => {
               const el = document.getElementById('transaction-history-section');

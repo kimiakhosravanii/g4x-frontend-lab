@@ -2,18 +2,13 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { User, AuthContextType } from '../types/auth';
 import { fetchCurrentUser, logoutUser } from '../services/auth';
 import { clearCsrfTokenCache, getCsrfToken } from '../services/api';
-import {
-  isMockModeActive,
-  getActiveMockRole,
-  EVENT_MOCK_ROLE_CHANGED,
-  EVENT_MOCK_STATUS_CHANGED,
-  EVENT_MOCK_SCENARIO_CHANGED,
-  EVENT_MOCK_DATA_RESET,
-  setActiveMockRole,
-} from '../mock/mockManager';
-import { getMockUser } from '../mock/mockProfiles';
+import { isMockModeActive, isProdCompileTime } from '../config/env';
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+let mockAuthBundlePromise:
+  | Promise<[typeof import('../mock/mockManager'), typeof import('../mock/mockProfiles')]>
+  | null = null;
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -22,10 +17,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshUser = useCallback(async () => {
     try {
-      if (isMockModeActive()) {
+      if ((typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__) && isMockModeActive()) {
+        mockAuthBundlePromise ??= Promise.all([
+          import('../mock/mockManager'),
+          import('../mock/mockProfiles'),
+        ]);
+        const [{ getActiveMockRole, getActiveMockScenario }, { getMockUser }] =
+          await mockAuthBundlePromise;
+        clearCsrfTokenCache();
+        if (getActiveMockScenario() === 'unauthenticated') {
+          setUser(null);
+          setCsrfToken(null);
+          setStatus('unauthenticated');
+          return;
+        }
         const mockRole = getActiveMockRole();
         const mockUser = getMockUser(mockRole);
-        clearCsrfTokenCache();
         if (!mockUser) {
           setUser(null);
           setCsrfToken(null);
@@ -56,22 +63,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     refreshUser();
   }, [refreshUser]);
 
-  // Subscribe to DevToolbar mock session / scenario events ONLY when mock mode is active
+  // Subscribe to DevToolbar / DevLogin mock session & scenario events ONLY when dev mock mode is active
   useEffect(() => {
-    if (!isMockModeActive()) return;
+    if (isProdCompileTime() || !isMockModeActive()) return;
     const handleRefresh = () => {
       clearCsrfTokenCache();
       refreshUser();
     };
-    window.addEventListener(EVENT_MOCK_ROLE_CHANGED, handleRefresh);
-    window.addEventListener(EVENT_MOCK_STATUS_CHANGED, handleRefresh);
-    window.addEventListener(EVENT_MOCK_SCENARIO_CHANGED, handleRefresh);
-    window.addEventListener(EVENT_MOCK_DATA_RESET, handleRefresh);
+    window.addEventListener('g4x_mock_role_changed', handleRefresh);
+    window.addEventListener('g4x_mock_status_changed', handleRefresh);
+    window.addEventListener('g4x_mock_scenario_changed', handleRefresh);
+    window.addEventListener('g4x_mock_data_reset', handleRefresh);
     return () => {
-      window.removeEventListener(EVENT_MOCK_ROLE_CHANGED, handleRefresh);
-      window.removeEventListener(EVENT_MOCK_STATUS_CHANGED, handleRefresh);
-      window.removeEventListener(EVENT_MOCK_SCENARIO_CHANGED, handleRefresh);
-      window.removeEventListener(EVENT_MOCK_DATA_RESET, handleRefresh);
+      window.removeEventListener('g4x_mock_role_changed', handleRefresh);
+      window.removeEventListener('g4x_mock_status_changed', handleRefresh);
+      window.removeEventListener('g4x_mock_scenario_changed', handleRefresh);
+      window.removeEventListener('g4x_mock_data_reset', handleRefresh);
     };
   }, [refreshUser]);
 
@@ -90,7 +97,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const handleLogout = useCallback(async () => {
     clearCsrfTokenCache();
-    if (isMockModeActive()) {
+    if ((typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__) && isMockModeActive()) {
+      mockAuthBundlePromise ??= Promise.all([
+        import('../mock/mockManager'),
+        import('../mock/mockProfiles'),
+      ]);
+      const [{ setActiveMockRole }] = await mockAuthBundlePromise;
       setActiveMockRole('guest');
       setUser(null);
       setCsrfToken(null);
@@ -100,11 +112,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     await logoutUser();
   }, []);
 
+  const mockActive = !isProdCompileTime() && isMockModeActive();
+
   const value: AuthContextType = {
     user,
     status,
     csrfToken,
-    loginUrl: '/auth/discord',
+    loginUrl: mockActive ? '/dev/login' : '/auth/discord',
     logout: handleLogout,
     refreshUser,
     hasRole,

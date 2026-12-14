@@ -5,13 +5,13 @@
  * Routes through Mock Transport ONLY when explicit dev mock mode is active
  */
 
-import { resolveApiEndpoint } from '../config/env';
-import { isMockModeActive, handleMockRequest } from '../mock/mockManager';
+import { isMockModeActive, isProdCompileTime, resolveApiEndpoint } from '../config/env';
 
 let cachedCsrfToken: string | null = null;
+let mockManagerPromise: Promise<typeof import('../mock/mockManager')> | null = null;
 
 export async function getCsrfToken(): Promise<string | null> {
-  if (isMockModeActive()) {
+  if (!isProdCompileTime() && isMockModeActive()) {
     return 'mock-csrf-token-g4x-lab';
   }
   if (cachedCsrfToken) return cachedCsrfToken;
@@ -39,7 +39,9 @@ export async function apiRequest<T = any>(
   endpoint: string,
   options: RequestInit = {}
 ): Promise<T> {
-  if (isMockModeActive()) {
+  if ((typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__) && isMockModeActive()) {
+    mockManagerPromise ??= import('../mock/mockManager');
+    const { handleMockRequest } = await mockManagerPromise;
     return await handleMockRequest<T>(endpoint, options);
   }
 

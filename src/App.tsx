@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './hooks/useAuth';
 import { PublicLayout } from './components/layout/PublicLayout';
@@ -28,10 +28,25 @@ import { BoosterSettingsPage } from './pages/BoosterSettingsPage';
 import { DiscordCommandsPage } from './pages/DiscordCommandsPage';
 
 import { RouteErrorBoundary } from './components/common/RouteErrorBoundary';
-import { DevToolbar } from './components/common/DevToolbar';
-import { isDevToolbarEnabled } from './config/env';
+import { isDevToolbarEnabled, isMockModeActive, isProdCompileTime } from './config/env';
+
+const DevLoginPageLazy =
+  typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__
+    ? React.lazy(() =>
+        import('./pages/DevLoginPage').then((m) => ({ default: m.DevLoginPage }))
+      )
+    : () => null;
+const DevToolbarLazy =
+  typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__
+    ? React.lazy(() =>
+        import('./components/common/DevToolbar').then((m) => ({ default: m.DevToolbar }))
+      )
+    : () => null;
 
 export const App: React.FC = () => {
+  const showDevLogin = !isProdCompileTime() && isMockModeActive();
+  const showDevToolbar = !isProdCompileTime() && isDevToolbarEnabled();
+
   return (
     <AuthProvider>
       <BrowserRouter>
@@ -41,6 +56,21 @@ export const App: React.FC = () => {
             <Route path="/" element={<RouteErrorBoundary routeName="Home"><LandingPage /></RouteErrorBoundary>} />
             <Route path="/rules" element={<RouteErrorBoundary routeName="Rules"><RulesPage /></RouteErrorBoundary>} />
             <Route path="/privacy" element={<RouteErrorBoundary routeName="Privacy Policy"><PrivacyPage /></RouteErrorBoundary>} />
+            {showDevLogin && (
+              <>
+                <Route
+                  path="/dev/login"
+                  element={
+                    <RouteErrorBoundary routeName="Dev Login">
+                      <Suspense fallback={<div style={{ padding: '3rem', textAlign: 'center', color: '#cbd5e1' }}>Loading Dev Login...</div>}>
+                        <DevLoginPageLazy />
+                      </Suspense>
+                    </RouteErrorBoundary>
+                  }
+                />
+                <Route path="/auth/discord" element={<Navigate to="/dev/login" replace />} />
+              </>
+            )}
           </Route>
 
           {/* Authenticated Routes with Member Dashboard Layout */}
@@ -99,7 +129,11 @@ export const App: React.FC = () => {
           {/* Fallback for unmatched routes */}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
-        {isDevToolbarEnabled() && <DevToolbar />}
+        {showDevToolbar && (
+          <Suspense fallback={null}>
+            <DevToolbarLazy />
+          </Suspense>
+        )}
       </BrowserRouter>
     </AuthProvider>
   );

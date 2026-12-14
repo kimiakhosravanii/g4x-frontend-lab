@@ -13,6 +13,7 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [react()],
     define: {
+      __G4X_IS_PROD__: JSON.stringify(isProdBuild),
       __G4X_BUILD_ENV__: JSON.stringify({
         VITE_APP_MODE: appMode,
         VITE_API_BASE_URL: env.VITE_API_BASE_URL || '',

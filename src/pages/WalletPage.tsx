@@ -6,11 +6,11 @@ import { ErrorState } from '../components/ui/ErrorState';
 import { Card } from '../components/ui/Card';
 import { WalletOverviewResponse } from '../types/wallet';
 import { fetchWalletOverview } from '../services/wallet';
-import { isMockModeActive } from '../mock/mockManager';
+import { isMockModeActive } from '../config/env';
 import { WithdrawModal } from '../components/wallet/WithdrawModal';
 import { WithdrawalHistoryTable } from '../components/withdraw/WithdrawalHistoryTable';
 
-// Redesigned Fintech Components
+// Redesigned Fintech Components (Card to Card & NOWPayments)
 import { WalletHeaderBanner } from '../components/wallet/redesign/WalletHeaderBanner';
 import { WalletBalanceOverview } from '../components/wallet/redesign/WalletBalanceOverview';
 import { DepositWizard } from '../components/wallet/redesign/DepositWizard';

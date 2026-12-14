@@ -17,7 +17,7 @@ import {
   SiteTreasuryData,
 } from '../types/withdraw';
 import { fetchWithdrawalOverview } from '../services/withdraw';
-import { isMockModeActive } from '../mock/mockManager';
+import { isMockModeActive } from '../config/env';
 
 export const WithdrawPage: React.FC = () => {
   const { user, status, hasRole } = useAuth();

@@ -9,6 +9,7 @@ Authoritative mapping derived from `references/original-main/frontend/src/App.ts
 | `/` | `LandingPage` | Public (Guest+) | Hash anchors `#services`, `#recruitment` | Redesigned hero with mascot docking, game cards, partner recruitment cards |
 | `/rules` | `RulesPage` | Public (Guest+) | Section hashes `#general`, `#boosters`, `#advertisers`, `#exchangers`, `#financials`, `#kyc` | Redesigned rules CMS viewer with fallback `DEFAULT_PUBLIC_POLICY` |
 | `/privacy` | `PrivacyPage` | Public (Guest+) | — | Privacy & data protection policy |
+| `/dev/login` | `DevLoginPage` *(dev mock mode only)* | Public (excluded from prod build) | `?redirect=<encoded-path>` | Development role simulator login & redirect preservation |
 
 ## 2. Authenticated Member Routes (`<DashboardLayout />` — requires `status === 'authenticated' && user`)
 
@@ -30,9 +31,9 @@ Authoritative mapping derived from `references/original-main/frontend/src/App.ts
 |---|---|---|---|---|
 | `/exchange` | `ExchangeOverviewPage` | Authenticated | — | Marketplace overview, eligibility status, public buy-order book |
 | `/exchange/dashboard` | `ExchangeTradingDashboardPage` | Authenticated (Buy Order creation requires `exchanger`/privileged role) | `?tab=...` | Buyer & Seller dashboards, active trades, sell offers |
-| `/exchange/orders/:id` | `ExchangeBuyOrderDetailPage` | Authenticated | `:id` (order ID/code) | Buy order details & submit sell offer |
-| `/exchange/trades/:tradeId` | `ExchangeTradeDetailPage` | Authenticated (Trade participant or Staff/Admin/Owner) | `:tradeId` | Trade checkout (Wallet / NOWPayments / Bank), delivery proof, disputes |
-| `/exchange/transactions/:tradeId` | `ExchangeTransactionDetailsPage` | Authenticated | `:tradeId` | Detailed transaction receipt & settlement timeline |
+| `/exchange/orders/:id` | `ExchangeBuyOrderDetailPage` | Authenticated | `:id` (mock: `order-ex-101`) | Buy order details & submit sell offer |
+| `/exchange/trades/:tradeId` | `ExchangeTradeDetailPage` | Authenticated (Trade participant or Staff/Admin/Owner) | `:tradeId` (mock: `TRD-501`) | Trade checkout (Wallet / NOWPayments / Bank), delivery proof, disputes |
+| `/exchange/transactions/:tradeId` | `ExchangeTransactionDetailsPage` | Authenticated | `:tradeId` (mock: `TRD-501`) | Detailed transaction receipt & settlement timeline |
 | `/exchanger`, `/exchanger-portal`, `/exchange-portal`, `/gold-exchange` | `<Navigate to="/exchange/dashboard" replace />` | Authenticated | — | Preserved legacy redirects |
 
 ## 4. Operations, Staff, Management & KYC Routes (`<DashboardLayout />`)

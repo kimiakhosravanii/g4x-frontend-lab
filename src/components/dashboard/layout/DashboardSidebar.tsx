@@ -2,10 +2,8 @@ import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   LayoutDashboard,
-  Package,
   Wallet,
   CreditCard,
-  History,
   User,
   Settings,
   ChevronLeft,
@@ -194,14 +192,6 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
           onClick={onMobileClose}
         />
 
-        <SidebarItem
-          to="/orders"
-          label="Orders"
-          icon={Package}
-          isCollapsed={isCollapsed}
-          onClick={onMobileClose}
-        />
-
         {canUseWallet && (
           <>
             <SidebarItem
@@ -222,14 +212,6 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         )}
 
         <SidebarItem
-          to="/orders?tab=history"
-          label="Order History"
-          icon={History}
-          isCollapsed={isCollapsed}
-          onClick={onMobileClose}
-        />
-
-        <SidebarItem
           to="/profile"
           label="My Profile"
           icon={User}
@@ -241,6 +223,14 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
           to="/booster/settings"
           label="Booster Hub"
           icon={Settings}
+          isCollapsed={isCollapsed}
+          onClick={onMobileClose}
+        />
+
+        <SidebarItem
+          to="/exchange/dashboard"
+          label="Trading Dashboard"
+          icon={Sparkles}
           isCollapsed={isCollapsed}
           onClick={onMobileClose}
         />
@@ -277,13 +267,6 @@ export const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
                   to="/exchange"
                   label="Exchange Overview"
                   icon={TrendingUp}
-                  isCollapsed={isCollapsed}
-                  onClick={onMobileClose}
-                />
-                <SidebarItem
-                  to="/exchange/dashboard"
-                  label="Trading Dashboard"
-                  icon={Sparkles}
                   isCollapsed={isCollapsed}
                   onClick={onMobileClose}
                 />

@@ -1,7 +1,7 @@
 import React from 'react';
-import { CreditCard, Bitcoin, Building2, MoreHorizontal, ArrowRight } from 'lucide-react';
+import { CreditCard, Bitcoin, ArrowRight } from 'lucide-react';
 
-export type PaymentMethodId = 'card_to_card' | 'crypto' | 'bank_transfer' | 'other';
+export type PaymentMethodId = 'card_to_card' | 'crypto';
 
 export interface PaymentMethodOption {
   id: PaymentMethodId;
@@ -50,9 +50,9 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
     },
     {
       id: 'crypto',
-      name: 'Crypto',
-      description: 'USDT / BTC / ETH',
-      badge: '0% Spread',
+      name: 'Crypto (NOWPayments)',
+      description: 'USDT / BTC / ETH via NOWPayments',
+      badge: 'Instant Gateway',
       badgeColor: '#36C98F',
       icon: (
         <div
@@ -69,50 +69,6 @@ export const PaymentMethodSelector: React.FC<PaymentMethodSelectorProps> = ({
           }}
         >
           <Bitcoin size={22} color="#FFFFFF" />
-        </div>
-      ),
-    },
-    {
-      id: 'bank_transfer',
-      name: 'Manual IRT Bank Transfer',
-      description: 'Via Bank Account',
-      icon: (
-        <div
-          style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'linear-gradient(135deg, #0EA5E9 0%, #1E3A8A 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 4px 12px rgba(14, 165, 233, 0.35)',
-            flexShrink: 0,
-          }}
-        >
-          <Building2 size={20} color="#FFFFFF" />
-        </div>
-      ),
-    },
-    {
-      id: 'other',
-      name: 'Other Methods',
-      description: 'More Options',
-      icon: (
-        <div
-          style={{
-            width: '42px',
-            height: '42px',
-            borderRadius: '10px',
-            background: 'linear-gradient(135deg, #8B5CF6 0%, #4C1D95 100%)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            boxShadow: '0 4px 12px rgba(139, 92, 246, 0.35)',
-            flexShrink: 0,
-          }}
-        >
-          <MoreHorizontal size={22} color="#FFFFFF" />
         </div>
       ),
     },

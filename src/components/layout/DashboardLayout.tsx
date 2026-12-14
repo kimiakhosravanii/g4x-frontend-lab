@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Outlet, useNavigate, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { LoadingState } from '../ui/LoadingState';
 import { Header } from './Header';
@@ -7,9 +7,8 @@ import { Footer } from './Footer';
 import { DashboardSidebar } from '../dashboard/layout/DashboardSidebar';
 import { DashboardHeader } from '../dashboard/layout/DashboardHeader';
 import { RewardsModal } from '../dashboard/RewardsModal';
-import { isMockModeActive } from '../../mock/mockManager';
-import {
-  mockNotifications,
+import { isMockModeActive, isProdCompileTime } from '../../config/env';
+import type {
   DashboardNotification,
   DashboardUser,
 } from '../../mock/dashboardData';
@@ -17,14 +16,33 @@ import {
 export const DashboardLayout: React.FC = () => {
   const { user, status, logout, loginUrl } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [rewardsOpen, setRewardsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [notifications, setNotifications] = useState<DashboardNotification[]>(() =>
-    isMockModeActive() ? mockNotifications : []
-  );
+  const [notifications, setNotifications] = useState<DashboardNotification[]>([]);
+
+  useEffect(() => {
+    if ((typeof __G4X_IS_PROD__ === 'undefined' || !__G4X_IS_PROD__) && isMockModeActive() && status === 'authenticated' && user) {
+      let mounted = true;
+      import('../../mock/dashboardData')
+        .then((mod) => {
+          if (mounted) {
+            setNotifications(mod.mockNotifications.map((n) => ({ ...n })));
+          }
+        })
+        .catch(() => {
+          if (mounted) setNotifications([]);
+        });
+      return () => {
+        mounted = false;
+      };
+    }
+    setNotifications([]);
+    return undefined;
+  }, [status, user?.discordId]);
 
   const currentUser: DashboardUser = useMemo(() => {
     const primaryRole = (user?.roles?.[0] || 'member').toUpperCase();
@@ -61,6 +79,10 @@ export const DashboardLayout: React.FC = () => {
 
   // Enforce strict authentication gate on protected layout (never bypassed)
   if (status === 'unauthenticated' || !user) {
+    if (!isProdCompileTime() && isMockModeActive()) {
+      const requested = `${location.pathname}${location.search}`;
+      return <Navigate to={`/dev/login?redirect=${encodeURIComponent(requested)}`} replace />;
+    }
     return (
       <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh' }}>
         <Header />
